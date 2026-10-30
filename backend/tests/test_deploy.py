@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from firealerts.api import create_app
 from firealerts.api.routers import auth as auth_routes
 from firealerts.config import Settings, normalize_database_url, settings
-from firealerts.security import check_production
+from firealerts.security import check_production, exit_unless_production_ready
 
 
 @pytest.mark.parametrize(
@@ -40,9 +40,13 @@ def test_production_refuses_insecure_settings(monkeypatch):
     with pytest.raises(RuntimeError) as exc:
         check_production()
     assert "SECRET_KEY" in str(exc.value) and "PostgreSQL" in str(exc.value)
+    with pytest.raises(SystemExit) as stop:
+        exit_unless_production_ready()
+    assert "SECRET_KEY" in str(stop.value.code)
     monkeypatch.setattr(settings, "secret_key", "x" * 64)
     monkeypatch.setattr(settings, "database_url", "postgresql+psycopg://u:p@h/db")
     check_production()
+    exit_unless_production_ready()
 
 
 def test_security_headers(client):
@@ -68,6 +72,7 @@ def test_serves_single_page_app(tmp_path, monkeypatch):
         assert js.text == "console.log(1)" and "immutable" in js.headers["cache-control"]
         assert c.get("/favicon.svg").text == "<svg/>"
         assert c.head("/app/alerts").status_code == 200
+        assert c.get("/assets/app-old999.js").status_code == 404
         assert "nope" not in c.get("/..%2Fsecret.txt").text
         assert c.get("/api/does-not-exist").status_code == 404
         assert c.get("/api/health").json()["status"] == "ok"

@@ -1,5 +1,4 @@
 /* Create assets by drawing (polygon / circle) or by uploading GeoJSON, KML/KMZ or zipped Shapefiles. */
-import type { Map as MlMap } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
@@ -15,12 +14,13 @@ import { fmtHa, fmtNum, humanize } from "../../../lib/format";
 import { DrawController, drawResult, emptyDraw } from "../../../map/draw";
 import type { DrawMode, DrawState } from "../../../map/draw";
 import { MapView } from "../../../map/MapView";
-import { addAssetLayers, assetsToFC, fitGeometry, setData } from "../../../map/utils";
+import type { FireMap } from "../../../map/FireMap";
+import { addAssetLayers, assetsToFC } from "../../../map/utils";
 
 function DrawTab({ existing, onCreated }: { existing: AssetListItem[]; onCreated: (id: number) => void }) {
   const { me } = useAuth();
   const toast = useToast();
-  const [map, setMap] = useState<MlMap | null>(null);
+  const [map, setMap] = useState<FireMap | null>(null);
   const ctl = useRef<DrawController | null>(null);
   const [state, setState] = useState<DrawState>(emptyDraw());
   const [drawing, setDrawing] = useState(false);
@@ -30,11 +30,11 @@ function DrawTab({ existing, onCreated }: { existing: AssetListItem[]; onCreated
   const [error, setError] = useState<string | null>(null);
 
   const onReady = useCallback(
-    (m: MlMap) => {
+    (m: FireMap) => {
       addAssetLayers(m, "existing");
-      setData(m, "existing", assetsToFC(existing));
+      m.setData("existing", assetsToFC(existing));
       const withGeom = existing.filter((a) => a.geometry);
-      if (withGeom.length) fitGeometry(m, withGeom.map((a) => a.geometry!), { padding: 60, maxZoom: 10 });
+      if (withGeom.length) m.fitGeometry(withGeom.map((a) => a.geometry!), { padding: 60, maxZoom: 11 });
       ctl.current = new DrawController(m, setState, (r) => {
         if (r.ok) setDrawing(false);
       });
@@ -150,13 +150,13 @@ function DrawTab({ existing, onCreated }: { existing: AssetListItem[]; onCreated
                   if (e.key !== "Enter") return;
                   e.preventDefault();
                   const [la, lo] = goto.split(/[,\s]+/).map(Number);
-                  if (Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la!) <= 90 && Math.abs(lo!) <= 180) map?.flyTo({ center: [lo!, la!], zoom: 11 });
+                  if (Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la!) <= 90 && Math.abs(lo!) <= 180) map?.flyTo([lo!, la!], 12);
                   else toast.show("Enter coordinates as “lat, lon”, e.g. -31.25, -64.65", "warning");
                 }}
               />
               <Button size="sm" iconOnly aria-label="Go" title="Go to coordinates" onClick={() => {
                 const [la, lo] = goto.split(/[,\s]+/).map(Number);
-                if (Number.isFinite(la) && Number.isFinite(lo)) map?.flyTo({ center: [lo!, la!], zoom: 11 });
+                if (Number.isFinite(la) && Number.isFinite(lo)) map?.flyTo([lo!, la!], 12);
               }}>
                 <IconCrosshair />
               </Button>

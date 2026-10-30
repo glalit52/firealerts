@@ -1,0 +1,8 @@
+{
+  "name": "firealerts-infra",
+  "private": true,
+  "description": "Railway infrastructure-as-code tooling (.railway/railway.ts). The app itself lives in frontend/ and backend/.",
+  "devDependencies": {
+    "railway": "3.16.0"
+  }
+}

@@ -21,10 +21,12 @@ from . import auth, worker
 from .db import SessionLocal, init_db, utcnow
 from .models import Asset, Detection, Membership, Organization, User
 from .plans import PLANS
-from .security import hash_password
+from .security import exit_unless_production_ready, hash_password
 
 
 def cmd_migrate(_):
+    # Railway runs this as the pre-deploy step: fail there, before the new version takes traffic.
+    exit_unless_production_ready()
     init_db()
     print("database is at the latest revision")
 

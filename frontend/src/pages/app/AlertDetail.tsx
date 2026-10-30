@@ -1,4 +1,3 @@
-import type { Map as MlMap } from "maplibre-gl";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { alerts as alertsApi } from "../../api/endpoints";
@@ -10,7 +9,8 @@ import { Badge, Button, ButtonLink, Card, DangerPill, ErrorState, Loading, Sever
 import { compass, fmtCoord, fmtDate, fmtDateTime, fmtHours, fmtKm, fmtNum, fmtPct, humanize, timeAgo } from "../../lib/format";
 import { useAsync, useDocumentTitle } from "../../lib/useAsync";
 import { MapView } from "../../map/MapView";
-import { addLayer, ensureSource, fitGeometry, setData } from "../../map/utils";
+import type { FireMap } from "../../map/FireMap";
+import { circleStyle, fillStyle, lineStyle } from "../../map/utils";
 
 function DataTiles({ a }: { a: AlertDetailT }) {
   const d = a.data as Record<string, unknown>;
@@ -72,18 +72,16 @@ export default function AlertDetail() {
   const { can } = useAuth();
   const toast = useToast();
   const alert = useAsync(() => alertsApi.get(Number(id)), [id]);
-  const [map, setMap] = useState<MlMap | null>(null);
+  const [map, setMap] = useState<FireMap | null>(null);
   const [busy, setBusy] = useState(false);
   const a = alert.data;
   useDocumentTitle(a ? a.title : "Alert");
 
-  const onReady = useCallback((m: MlMap) => {
-    ensureSource(m, "asset");
-    ensureSource(m, "pin");
-    addLayer(m, { id: "asset-fill", type: "fill", source: "asset", paint: { "fill-color": "#5aa9ff", "fill-opacity": 0.08 } });
-    addLayer(m, { id: "asset-line", type: "line", source: "asset", paint: { "line-color": "#5aa9ff", "line-width": 2 } });
-    addLayer(m, { id: "pin-halo", type: "circle", source: "pin", paint: { "circle-radius": 16, "circle-color": "rgba(255,77,94,.18)" } });
-    addLayer(m, { id: "pin", type: "circle", source: "pin", paint: { "circle-radius": 6, "circle-color": "#ff4d5e", "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+  const onReady = useCallback((m: FireMap) => {
+    m.addVector("asset-fill", { source: "asset", style: fillStyle("#5aa9ff", 0.08) });
+    m.addVector("asset-line", { source: "asset", style: lineStyle("#5aa9ff", 2) });
+    m.addVector("pin-halo", { source: "pin", style: circleStyle(16, "rgba(255,77,94,.18)") });
+    m.addVector("pin", { source: "pin", style: circleStyle(6, "#ff4d5e", "#ffffff", 2) });
     setMap(m);
   }, []);
 
@@ -91,15 +89,15 @@ export default function AlertDetail() {
     if (!map || !a) return;
     const geoms = [];
     if (a.asset?.geometry) {
-      setData(map, "asset", { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: a.asset.geometry }] });
+      map.setData("asset", { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: a.asset.geometry }] });
       geoms.push(a.asset.geometry);
     }
     if (a.lat != null && a.lon != null) {
       const pt = { type: "Point" as const, coordinates: [a.lon, a.lat] };
-      setData(map, "pin", { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: pt }] });
+      map.setData("pin", { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: pt }] });
       geoms.push(pt);
     }
-    if (geoms.length) fitGeometry(map, geoms, { padding: 60, maxZoom: 12 });
+    if (geoms.length) map.fitGeometry(geoms, { padding: 60, maxZoom: 13 });
   }, [map, a]);
 
   const act = async (action: "ack" | "resolve" | "reopen") => {
@@ -242,7 +240,7 @@ export default function AlertDetail() {
               No location for this alert.
             </div>
           ) : (
-            <MapView onReady={onReady} center={a.lon != null && a.lat != null ? [a.lon, a.lat] : undefined} zoom={9} ariaLabel="Alert location" />
+            <MapView onReady={onReady} center={a.lon != null && a.lat != null ? [a.lon, a.lat] : undefined} zoom={10} ariaLabel="Alert location" />
           )}
         </div>
       </div>

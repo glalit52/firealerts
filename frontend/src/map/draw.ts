@@ -1,7 +1,8 @@
 /* A small, robust draw tool: click to add vertices (polygon) or centre + radius (circle).
- * The geometry logic is pure (and unit-tested); DrawController binds it to a MapLibre map. */
-import type { GeoJSONSource, Map as MlMap, MapMouseEvent } from "maplibre-gl";
+ * The geometry logic is pure (and unit-tested); DrawController binds it to a FireMap (OpenLayers). */
 import type { Feature, FeatureCollection, Polygon } from "geojson";
+import type { FireMap, MapClick } from "./FireMap";
+import { circleStyle, fillStyle, lineStyle, prop } from "./utils";
 import { circlePolygon, haversineKm, polygonFromVertices } from "../lib/geo";
 import type { LngLat } from "../lib/geo";
 
@@ -69,28 +70,28 @@ export function drawFeatures(s: DrawState): FeatureCollection {
 
 const SRC = "fa-draw";
 
-/** Binds the draw state to a MapLibre map: click adds points, double-click / Enter finishes, Backspace undoes, Escape cancels. */
+/** Binds the draw state to a map: click adds points, double-click / Enter finishes, Backspace undoes, Escape cancels. */
 export class DrawController {
-  private map: MlMap;
+  private map: FireMap;
   private state: DrawState;
   private active = false;
+  private off: (() => void)[] = [];
   private onChange: (s: DrawState) => void;
   private onFinish?: (r: DrawResult) => void;
 
-  constructor(map: MlMap, onChange: (s: DrawState) => void, onFinish?: (r: DrawResult) => void) {
+  constructor(map: FireMap, onChange: (s: DrawState) => void, onFinish?: (r: DrawResult) => void) {
     this.map = map;
     this.onChange = onChange;
     this.onFinish = onFinish;
     this.state = emptyDraw();
-    if (!map.getSource(SRC)) {
-      map.addSource(SRC, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-      map.addLayer({ id: `${SRC}-fill`, type: "fill", source: SRC, filter: ["==", ["get", "role"], "fill"], paint: { "fill-color": "#ffb02b", "fill-opacity": 0.14 } });
-      map.addLayer({ id: `${SRC}-line`, type: "line", source: SRC, filter: ["==", ["get", "role"], "line"], paint: { "line-color": "#ffb02b", "line-width": 2, "line-dasharray": [2, 1.5] } });
-      map.addLayer({
-        id: `${SRC}-vertex`, type: "circle", source: SRC, filter: ["==", ["get", "role"], "vertex"],
-        paint: { "circle-radius": ["case", ["get", "first"], 6, 4.5], "circle-color": "#0b0d12", "circle-stroke-color": "#ffb02b", "circle-stroke-width": 2 },
-      });
-    }
+    map.addVector(SRC, {
+      style: (f) => {
+        const role = prop(f, "role");
+        if (role === "fill") return fillStyle("#ffb02b", 0.14);
+        if (role === "line") return lineStyle("#ffb02b", 2, { dash: [6, 5] });
+        return circleStyle(prop(f, "first") ? 6 : 4.5, "#0b0d12", "#ffb02b", 2);
+      },
+    });
   }
 
   get current(): DrawState {
@@ -99,32 +100,31 @@ export class DrawController {
 
   private set(s: DrawState) {
     this.state = s;
-    (this.map.getSource(SRC) as GeoJSONSource | undefined)?.setData(drawFeatures(s));
+    this.map.setData(SRC, drawFeatures(s));
     this.onChange(s);
   }
 
-  private onClick = (e: MapMouseEvent) => {
-    const p: LngLat = [e.lngLat.lng, e.lngLat.lat];
+  private onClick = (e: MapClick) => {
     // Clicking the first vertex closes the polygon.
     if (this.state.mode === "polygon" && this.state.vertices.length >= 3) {
-      const first = this.map.project(this.state.vertices[0]!);
-      if (Math.hypot(first.x - e.point.x, first.y - e.point.y) < 10) {
+      const first = this.map.pixelOf(this.state.vertices[0]!);
+      const here = this.map.pixelOf(e.lngLat);
+      if (Math.hypot(first[0] - here[0], first[1] - here[1]) < 10) {
         this.finish();
         return;
       }
     }
-    this.set(addPoint(this.state, p));
+    this.set(addPoint(this.state, e.lngLat));
     if (this.state.mode === "circle" && this.state.radiusKm) this.finish();
   };
 
-  private onMove = (e: MapMouseEvent) => {
+  private onMove = (p: LngLat) => {
     if (this.state.mode === "polygon" ? this.state.vertices.length : this.state.center && !this.state.radiusKm) {
-      this.set({ ...this.state, cursor: [e.lngLat.lng, e.lngLat.lat] });
+      this.set({ ...this.state, cursor: p });
     }
   };
 
-  private onDbl = (e: MapMouseEvent) => {
-    e.preventDefault();
+  private onDbl = () => {
     // The double-click also fired two clicks: drop the duplicate vertex.
     if (this.state.mode === "polygon" && this.state.vertices.length > 3) {
       const v = this.state.vertices;
@@ -147,11 +147,9 @@ export class DrawController {
   start(mode: DrawMode) {
     this.stopListening();
     this.active = true;
-    this.map.doubleClickZoom.disable();
-    this.map.getCanvasContainer().classList.add("picking");
-    this.map.on("click", this.onClick);
-    this.map.on("mousemove", this.onMove);
-    this.map.on("dblclick", this.onDbl);
+    this.map.setDoubleClickZoom(false);
+    this.map.element.classList.add("picking");
+    this.off = [this.map.onClick(this.onClick), this.map.onPointerMove(this.onMove), this.map.onDoubleClick(this.onDbl)];
     window.addEventListener("keydown", this.onKey);
     this.set(emptyDraw(mode));
   }
@@ -188,12 +186,11 @@ export class DrawController {
   private stopListening() {
     if (!this.active) return;
     this.active = false;
-    this.map.off("click", this.onClick);
-    this.map.off("mousemove", this.onMove);
-    this.map.off("dblclick", this.onDbl);
+    this.off.forEach((fn) => fn());
+    this.off = [];
     window.removeEventListener("keydown", this.onKey);
-    this.map.getCanvasContainer().classList.remove("picking");
-    setTimeout(() => this.map.doubleClickZoom?.enable(), 300);
+    this.map.element.classList.remove("picking");
+    setTimeout(() => this.map.setDoubleClickZoom(true), 300);
   }
 
   get isActive() {
@@ -202,11 +199,6 @@ export class DrawController {
 
   destroy() {
     this.stopListening();
-    try {
-      for (const id of [`${SRC}-vertex`, `${SRC}-line`, `${SRC}-fill`]) if (this.map.getLayer(id)) this.map.removeLayer(id);
-      if (this.map.getSource(SRC)) this.map.removeSource(SRC);
-    } catch {
-      /* map already removed */
-    }
+    this.map.removeLayer(SRC);
   }
 }

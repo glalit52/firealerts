@@ -32,7 +32,8 @@ cd ../frontend && npm install && npm run dev                          # http://l
 
 **Railway (one service + Postgres, one URL):** see **[docs/RAILWAY.md](docs/RAILWAY.md)**. The root `Dockerfile`
 builds the React app into the API image. One container serves the app at `/` and the API at `/api` and runs the
-background jobs. `railway.json` configures the build, migrations and health check.
+background jobs. [`.railway/railway.ts`](.railway/railway.ts) (Railway infrastructure-as-code) configures the build,
+migrations and health check.
 
 **Production stack with Docker Compose (PostgreSQL + API + worker + web):**
 

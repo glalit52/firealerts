@@ -19,7 +19,7 @@ from . import __version__, auth, ingest
 from .config import settings
 from .db import SessionLocal, init_db, utcnow
 from .models import Alert, Asset, AuthToken, EmailToken, Membership, Organization, User
-from .security import check_production
+from .security import exit_unless_production_ready
 from .services import alerting, email, intel
 
 log = logging.getLogger("firealerts.worker")
@@ -147,7 +147,7 @@ async def run_forever(client: httpx.AsyncClient | None = None, stop: asyncio.Eve
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    check_production()
+    exit_unless_production_ready()
     init_db()
     with SessionLocal() as s:
         auth.bootstrap(s)

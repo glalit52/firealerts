@@ -1,5 +1,4 @@
 /* Live operations map: detections, incidents, forecasts, danger & ignition grids, assets. */
-import type { Map as MlMap, MapLayerMouseEvent, MapMouseEvent } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { assets as assetsApi, fire, system } from "../../api/endpoints";
@@ -12,37 +11,38 @@ import { Button, DangerPill, Input, Notice, Segmented, Spinner, Switch, Tabs, Ti
 import { AGE_COLORS, CONFIDENCE_LABELS, DANGER, PROB_BANDS, SENSOR_GROUPS, isGeoSource, prioColor, probColor } from "../../lib/constants";
 import { compass, fmtHa, fmtNum, humanize, timeAgo } from "../../lib/format";
 import { bboxString, clampBBox, expandBBox } from "../../lib/geo";
-import type { BBox } from "../../lib/geo";
 import { useDocumentTitle } from "../../lib/useAsync";
+import type { FireMap, MapClick } from "../../map/FireMap";
 import { MapView } from "../../map/MapView";
-import { addAssetLayers, addDetectionLayers, addLayer, annotateDetections, assetsToFC, ensureSource, esc, fitGeometry, popup, setData, setVisible } from "../../map/utils";
+import { EMPTY_FC, addAssetLayers, addDetectionLayers, annotateDetections, assetsToFC, circleStyle, esc, fillStyle, lerpStops, lineStyle, prop } from "../../map/utils";
 import { ForecastDrawer, clearForecast } from "./map/ForecastDrawer";
 import type { ForecastTarget } from "./map/ForecastDrawer";
 
 type Tab = "incidents" | "danger" | "assets";
 type RiskKind = "fwi" | "ignition";
 
-function setupLayers(map: MlMap) {
-  for (const s of ["danger", "fc-burn", "fc-perims", "fc-seed", "hulls", "whatif-pt"]) ensureSource(map, s);
-  addLayer(map, { id: "danger-fill", type: "fill", source: "danger", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.4, "fill-antialias": false } });
-  addLayer(map, {
-    id: "fc-burn-fill", type: "fill", source: "fc-burn", layout: { visibility: "none" },
-    paint: { "fill-color": ["interpolate", ["linear"], ["get", "p"], 0, "#ffd166", 0.5, "#ff6a2b", 1, "#b3003c"], "fill-opacity": ["interpolate", ["linear"], ["get", "p"], 0, 0.08, 1, 0.55], "fill-antialias": false },
-  });
-  addLayer(map, { id: "fc-perims-p90", type: "line", source: "fc-perims", filter: ["==", ["get", "kind"], "p90"], paint: { "line-color": ["get", "color"], "line-width": 1.2, "line-dasharray": [2, 2], "line-opacity": 0.9 } });
-  addLayer(map, { id: "fc-perims-fill", type: "fill", source: "fc-perims", filter: ["==", ["get", "kind"], "likely"], paint: { "fill-color": ["get", "color"], "fill-opacity": 0.12 } });
-  addLayer(map, { id: "fc-perims-line", type: "line", source: "fc-perims", filter: ["==", ["get", "kind"], "likely"], paint: { "line-color": ["get", "color"], "line-width": 2 }, layout: { "line-cap": "round", "line-join": "round" } });
-  addLayer(map, { id: "fc-seed", type: "line", source: "fc-seed", paint: { "line-color": "#ff3b3b", "line-width": 2.5 }, layout: { "line-cap": "round" } });
-  addAssetLayers(map, "assets");
-  addLayer(map, { id: "hulls", type: "line", source: "hulls", minzoom: 6, paint: { "line-color": "#ff8a4c", "line-width": ["case", ["boolean", ["get", "sel"], false], 2.5, 1], "line-opacity": 0.75 } });
-  addLayer(map, { id: "hulls-hit", type: "fill", source: "hulls", minzoom: 6, paint: { "fill-color": "#ff8a4c", "fill-opacity": 0.02 } });
-  addDetectionLayers(map, "dets");
-  addLayer(map, { id: "whatif-pt", type: "circle", source: "whatif-pt", paint: { "circle-radius": 6, "circle-color": "#fff", "circle-stroke-color": "#ff3b3b", "circle-stroke-width": 3 } });
-}
+const pointFC = (lon: number, lat: number) => ({ type: "FeatureCollection" as const, features: [{ type: "Feature" as const, properties: {}, geometry: { type: "Point" as const, coordinates: [lon, lat] } }] });
 
-function viewBBox(map: MlMap): BBox {
-  const b = map.getBounds();
-  return [Math.max(-180, b.getWest()), Math.max(-85, b.getSouth()), Math.min(180, b.getEast()), Math.min(85, b.getNorth())];
+function setupLayers(map: FireMap) {
+  map.addVector("danger-fill", { source: "danger", style: (f) => fillStyle(String(prop(f, "color") ?? "#888"), 0.4) });
+  map.addVector("fc-burn-fill", {
+    source: "fc-burn",
+    visible: false,
+    style: (f) => {
+      const p = Number(prop(f, "p") ?? 0);
+      const color = p < 0.5 ? (p < 0.25 ? "#ffd166" : "#ff9a4a") : p < 0.75 ? "#ff6a2b" : "#b3003c";
+      return fillStyle(color, Math.round(lerpStops(p, [[0, 0.08], [1, 0.55]]) * 20) / 20);
+    },
+  });
+  map.addVector("fc-perims-p90", { source: "fc-perims", style: (f) => (prop(f, "kind") === "p90" ? lineStyle(String(prop(f, "color")), 1.2, { dash: [4, 4], opacity: 0.9 }) : undefined) });
+  map.addVector("fc-perims-fill", { source: "fc-perims", style: (f) => (prop(f, "kind") === "likely" ? fillStyle(String(prop(f, "color")), 0.12) : undefined) });
+  map.addVector("fc-perims-line", { source: "fc-perims", style: (f) => (prop(f, "kind") === "likely" ? lineStyle(String(prop(f, "color")), 2) : undefined) });
+  map.addVector("fc-seed", { style: lineStyle("#ff3b3b", 2.5) });
+  addAssetLayers(map, "assets");
+  map.addVector("hulls", { minZoom: 7, style: (f) => lineStyle("#ff8a4c", prop(f, "sel") ? 2.5 : 1, { opacity: 0.75 }) });
+  map.addVector("hulls-hit", { source: "hulls", minZoom: 7, style: fillStyle("#ff8a4c", 0.02) });
+  addDetectionLayers(map, "dets");
+  map.addVector("whatif-pt", { style: circleStyle(6, "#ffffff", "#ff3b3b", 3) });
 }
 
 export default function LiveMap() {
@@ -50,7 +50,7 @@ export default function LiveMap() {
   const { meta, can } = useAuth();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
-  const [map, setMap] = useState<MlMap | null>(null);
+  const [map, setMap] = useState<FireMap | null>(null);
   const [tab, setTab] = useState<Tab>("incidents");
   const [hours, setHours] = useState(24);
   const [groups, setGroups] = useState<string[]>(SENSOR_GROUPS.map((g) => g.id));
@@ -122,17 +122,17 @@ export default function LiveMap() {
 
   // Push data to the map.
   useEffect(() => {
-    if (map && dets) setData(map, "dets", dets);
+    if (map && dets) map.setData("dets", dets);
   }, [map, dets]);
   useEffect(() => {
     if (!map) return;
-    setData(map, "hulls", { type: "FeatureCollection", features: visibleIncidents.filter((i) => i.hull).map((i) => ({ type: "Feature", geometry: i.hull!, properties: { id: i.id, sel: i.id === selected } })) });
+    map.setData("hulls", { type: "FeatureCollection", features: visibleIncidents.filter((i) => i.hull).map((i) => ({ type: "Feature", geometry: i.hull!, properties: { id: i.id, sel: i.id === selected } })) });
   }, [map, visibleIncidents, selected]);
   useEffect(() => {
     if (!map) return;
-    setData(map, "assets", assetsToFC(assets));
-    setVisible(map, "assets-fill", showAssets);
-    setVisible(map, "assets-line", showAssets);
+    map.setData("assets", assetsToFC(assets));
+    map.setVisible("assets-fill", showAssets);
+    map.setVisible("assets-line", showAssets);
   }, [map, assets, showAssets]);
 
   // Deep links: ?incident=ID, ?lat=&lon=
@@ -148,8 +148,8 @@ export default function LiveMap() {
     }
     const lat = Number(params.get("lat")), lon = Number(params.get("lon"));
     if (params.get("lat") && Number.isFinite(lat) && Number.isFinite(lon)) {
-      map.flyTo({ center: [lon, lat], zoom: Number(params.get("zoom")) || 10 });
-      setData(map, "whatif-pt", { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [lon, lat] } }] });
+      map.flyTo([lon, lat], Number(params.get("zoom")) || 11);
+      map.setData("whatif-pt", pointFC(lon, lat));
       params.delete("lat");
       params.delete("lon");
       params.delete("zoom");
@@ -161,58 +161,47 @@ export default function LiveMap() {
   function selectIncident(inc: Incident) {
     setSelected(inc.id);
     setTarget({ kind: "incident", inc });
-    map?.flyTo({ center: [inc.lon, inc.lat], zoom: Math.max(map.getZoom(), 10), speed: 1.6 });
+    map?.flyTo([inc.lon, inc.lat], Math.max(map.getZoom(), 11), 700);
   }
 
   const onReady = useCallback(
-    (m: MlMap) => {
+    (m: FireMap) => {
       setupLayers(m);
-      m.on("click", "dets-pts", (e: MapLayerMouseEvent) => {
-        if (pickingRef.current) return;
-        const f = e.features?.[0];
-        if (!f) return;
-        const p = f.properties as Record<string, string | number>;
-        const [x, y] = (f.geometry as GeoJSON.Point).coordinates as [number, number];
-        popup(
-          [e.lngLat.lng, e.lngLat.lat],
-          `<b>${esc(p.source)}</b> ${esc(p.satellite)}<br>${esc(new Date(String(p.acq_time)).toLocaleString())}<br>FRP <b>${esc(fmtNum(Number(p.frp), 1))}</b> MW · conf. ${esc(CONFIDENCE_LABELS[String(p.confidence)] ?? p.confidence)}<br><span style="font-family:var(--mono)">${y.toFixed(4)}, ${x.toFixed(4)}</span>`,
-          m,
-        );
-        e.preventDefault();
-      });
-      m.on("click", "hulls-hit", (e: MapLayerMouseEvent) => {
-        if (pickingRef.current || e.defaultPrevented) return;
-        const id = e.features?.[0]?.properties?.id;
-        const inc = incidentsRef.current.find((i) => i.id === id);
-        if (inc) {
-          setSelected(inc.id);
-          setTarget({ kind: "incident", inc });
-        }
-        e.preventDefault();
-      });
-      m.on("click", "assets-fill", (e: MapLayerMouseEvent) => {
-        if (pickingRef.current || e.defaultPrevented || tabRef.current === "danger") return;
-        const p = e.features?.[0]?.properties as Record<string, string | number> | undefined;
-        if (!p) return;
-        popup([e.lngLat.lng, e.lngLat.lat], `<b>${esc(p.name)}</b><br>${esc(humanize(String(p.kind)))}${Number(p.open_alerts) ? ` · <span style="color:#ff9a3c">${esc(p.open_alerts)} open alerts</span>` : ""}<br><a href="/app/assets/${esc(p.id)}">Open asset →</a>`, m);
-        e.preventDefault();
-      });
-      for (const l of ["dets-pts", "hulls-hit", "assets-fill"]) {
-        m.on("mouseenter", l, () => !pickingRef.current && (m.getCanvas().style.cursor = "pointer"));
-        m.on("mouseleave", l, () => (m.getCanvas().style.cursor = ""));
-      }
-      m.on("click", (e: MapMouseEvent) => {
-        if (e.defaultPrevented) return;
-        const { lat, lng } = e.lngLat;
+      m.onClick((e: MapClick) => {
+        const [lng, lat] = e.lngLat;
         if (pickingRef.current) {
           setPicking(false);
           setSelected(null);
-          setData(m, "whatif-pt", { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [lng, lat] } }] });
+          m.setData("whatif-pt", pointFC(lng, lat));
           setTarget({ kind: "whatif", lat, lon: lng });
+          return;
+        }
+        const det = e.hit("dets-pts");
+        if (det) {
+          const p = det.props as Record<string, string | number>;
+          const [x, y] = det.point ?? e.lngLat;
+          m.popup(
+            det.point ?? e.lngLat,
+            `<b>${esc(p.source)}</b> ${esc(p.satellite)}<br>${esc(new Date(String(p.acq_time)).toLocaleString())}<br>FRP <b>${esc(fmtNum(Number(p.frp), 1))}</b> MW · conf. ${esc(CONFIDENCE_LABELS[String(p.confidence)] ?? p.confidence)}<br><span style="font-family:var(--mono)">${y.toFixed(4)}, ${x.toFixed(4)}</span>`,
+          );
+          return;
+        }
+        const hull = e.hit("hulls-hit");
+        const inc = hull && incidentsRef.current.find((i) => i.id === hull.props.id);
+        if (inc) {
+          setSelected(inc.id);
+          setTarget({ kind: "incident", inc });
+          return;
+        }
+        const asset = tabRef.current !== "danger" ? e.hit("assets-fill") : null;
+        if (asset) {
+          const p = asset.props as Record<string, string | number>;
+          m.popup(e.lngLat, `<b>${esc(p.name)}</b><br>${esc(humanize(String(p.kind)))}${Number(p.open_alerts) ? ` · <span style="color:#ff9a3c">${esc(p.open_alerts)} open alerts</span>` : ""}<br><a href="/app/assets/${esc(p.id)}">Open asset →</a>`);
           return;
         }
         if (tabRef.current === "danger") void pointDanger(lat, lng);
       });
+      m.hoverCursor(["dets-pts", "hulls-hit", "assets-fill"], () => !pickingRef.current);
       setMap(m);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -221,7 +210,7 @@ export default function LiveMap() {
 
   useEffect(() => {
     if (!map) return;
-    map.getCanvasContainer().classList.toggle("picking", picking);
+    map.element.classList.toggle("picking", picking);
     if (picking) toast.show("Click the map where a fire could start.", "info");
     const k = (e: KeyboardEvent) => e.key === "Escape" && setPicking(false);
     window.addEventListener("keydown", k);
@@ -241,7 +230,7 @@ export default function LiveMap() {
 
   async function loadGrid(kind: RiskKind = riskKind) {
     if (!map) return;
-    const box = clampBBox(expandBBox(viewBBox(map)));
+    const box = clampBBox(expandBBox(map.getBounds()));
     setGridBusy(true);
     try {
       const g = kind === "fwi" ? await fire.dangerGrid(bboxString(box, 3), 10) : await fire.ignition(bboxString(box, 3), 10);
@@ -258,7 +247,7 @@ export default function LiveMap() {
   useEffect(() => {
     if (!map) return;
     if (!grid) {
-      setData(map, "danger", { type: "FeatureCollection", features: [] });
+      map.setData("danger", EMPTY_FC);
       return;
     }
     const feats = grid.features.map((f) => {
@@ -271,15 +260,15 @@ export default function LiveMap() {
             : { color: DANGER[(p.danger![gridDay] ?? "low") as keyof typeof DANGER]?.color ?? "#888", fwi: p.fwi[gridDay] },
       };
     });
-    setData(map, "danger", { type: "FeatureCollection", features: feats });
+    map.setData("danger", { type: "FeatureCollection", features: feats });
   }, [map, grid, gridDay]);
-  useEffect(() => setVisible(map, "danger-fill", gridVisible), [map, gridVisible]);
+  useEffect(() => map?.setVisible("danger-fill", gridVisible), [map, gridVisible]);
 
   const closeDrawer = () => {
     setTarget(null);
     setSelected(null);
     clearForecast(map);
-    setData(map, "whatif-pt", { type: "FeatureCollection", features: [] });
+    map?.setData("whatif-pt", EMPTY_FC);
   };
 
   const sync = async () => {
@@ -455,7 +444,7 @@ export default function LiveMap() {
                         size="sm"
                         icon={<IconCrosshair />}
                         onClick={() => {
-                          setData(map, "whatif-pt", { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [point.lon, point.lat] } }] });
+                          map?.setData("whatif-pt", pointFC(point.lon, point.lat));
                           setTarget({ kind: "whatif", lat: point.lat, lon: point.lon });
                         }}
                       >
@@ -479,7 +468,7 @@ export default function LiveMap() {
                   className="inc"
                   style={{ gridTemplateColumns: "minmax(0,1fr) auto" }}
                   onClick={() => {
-                    if (map && a.geometry) fitGeometry(map, [a.geometry], { padding: 80, duration: 800 });
+                    if (map && a.geometry) map.fitGeometry([a.geometry], { padding: 80, duration: 800, maxZoom: 14 });
                   }}
                 >
                   <span style={{ minWidth: 0 }}>

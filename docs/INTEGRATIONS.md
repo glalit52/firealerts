@@ -31,7 +31,7 @@ Use **Send test** on each connector. Routing is controlled by **notification rul
 | ESA WorldCover 2021, AWS Terrain Tiles | Fuel map and slope for the terrain-aware spread model and ML features |
 | Open-Meteo, NASA POWER | Weather (forecast + history; POWER as fallback) |
 | OpenStreetMap Overpass | Exposure: settlements, buildings, roads around assets |
-| NASA GIBS, EOX Sentinel-2 cloudless, Esri, CARTO | Map layers in the browser |
+| NASA GIBS, EOX Sentinel-2 cloudless, Esri (dark canvas, imagery, labels) | Map layers in the browser (OpenLayers); no API keys |
 
 ### Free accounts (server-wide, `.env`)
 

@@ -1,19 +1,18 @@
-/* MapLibre wrapper with a basemap / imagery-overlay switcher. */
-import maplibregl from "maplibre-gl";
-import type { Map as MlMap } from "maplibre-gl";
-import "maplibre-gl/dist/maplibre-gl.css";
+/* OpenLayers map with a basemap / imagery-overlay switcher. */
+import "ol/ol.css";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { storage } from "../api/client";
 import { IconLayers } from "../components/Icons";
-import { BASEMAPS, DEFAULT_BASEMAP, buildStyle, imageryOverlays } from "./layers";
+import { FireMap } from "./FireMap";
+import { BASEMAPS, DEFAULT_BASEMAP, LABEL_LAYERS, imageryOverlays } from "./layers";
 
 export interface MapViewProps {
   center?: [number, number];
   zoom?: number;
   /** Sync position with the URL hash (#lat,lon,zoom). */
   hash?: boolean;
-  onReady?: (map: MlMap) => void;
+  onReady?: (map: FireMap) => void;
   children?: ReactNode;
   className?: string;
   /** Position of the layer switcher. */
@@ -30,9 +29,9 @@ function parseHash(): { center: [number, number]; zoom: number } | null {
   return null;
 }
 
-export function MapView({ center = [-30, 5], zoom = 1.6, hash, onReady, children, className, switcher = "top-right", ariaLabel = "Map", interactive = true }: MapViewProps) {
+export function MapView({ center = [-30, 5], zoom = 2.2, hash, onReady, children, className, switcher = "top-right", ariaLabel = "Map", interactive = true }: MapViewProps) {
   const el = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<MlMap | null>(null);
+  const mapRef = useRef<FireMap | null>(null);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
   const [basemap, setBasemap] = useState<string>(() => storage.get("fa_basemap") || DEFAULT_BASEMAP);
@@ -43,58 +42,32 @@ export function MapView({ center = [-30, 5], zoom = 1.6, hash, onReady, children
   useEffect(() => {
     if (!el.current) return;
     const fromHash = hash ? parseHash() : null;
-    let map: MlMap;
+    let map: FireMap;
     try {
-      map = new maplibregl.Map({
-        container: el.current,
-        style: buildStyle(basemap, overlays),
+      map = new FireMap({
+        target: el.current,
         center: fromHash?.center ?? center,
         zoom: fromHash?.zoom ?? zoom,
-        attributionControl: { compact: true },
         interactive,
-        dragRotate: false,
-        pitchWithRotate: false,
-        fadeDuration: 0,
+        basemaps: BASEMAPS,
+        overlays: imageryOverlays(),
+        labels: LABEL_LAYERS,
       });
     } catch (err) {
-      setFailed((err as Error).message || "WebGL is not available in this browser.");
+      setFailed((err as Error).message || "The map could not be created in this browser.");
       return;
     }
     mapRef.current = map;
-    if (interactive) {
-      map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
-      map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
-    }
-    map.touchZoomRotate.disableRotation();
     if (hash) {
-      map.on("moveend", () => {
-        const c = map.getCenter();
-        window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}#${c.lat.toFixed(4)},${c.lng.toFixed(4)},${map.getZoom().toFixed(1)}`);
+      map.onMoveEnd(() => {
+        const [lon, lat] = map.getCenter();
+        window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}#${lat.toFixed(4)},${lon.toFixed(4)},${map.getZoom().toFixed(1)}`);
       });
     }
-    map.on("load", () => onReadyRef.current?.(map));
-    // Tiles that fail offline are not fatal; keep the console quiet.
-    map.on("error", () => undefined);
-    // MapLibre only listens to window resizes; containers also change size with layout,
-    // tabs and drawers, which would otherwise leave a clipped canvas.
-    // Only react to real size changes, once per frame: resize() interrupts camera animations.
-    let last = { w: el.current.clientWidth, h: el.current.clientHeight };
-    let frame = 0;
-    const observer =
-      typeof ResizeObserver !== "undefined"
-        ? new ResizeObserver((entries) => {
-            const r = entries[0]?.contentRect;
-            if (!r || (Math.round(r.width) === last.w && Math.round(r.height) === last.h)) return;
-            last = { w: Math.round(r.width), h: Math.round(r.height) };
-            cancelAnimationFrame(frame);
-            frame = requestAnimationFrame(() => map.resize());
-          })
-        : null;
-    observer?.observe(el.current);
+    applyLayers(map, basemap, overlays);
+    onReadyRef.current?.(map);
     return () => {
-      cancelAnimationFrame(frame);
-      observer?.disconnect();
-      map.remove();
+      map.destroy();
       mapRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -102,16 +75,7 @@ export function MapView({ center = [-30, 5], zoom = 1.6, hash, onReady, children
 
   // Basemap & overlay visibility
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    const apply = () => {
-      for (const b of BASEMAPS) if (map.getLayer(`base-${b.id}`)) map.setLayoutProperty(`base-${b.id}`, "visibility", b.id === basemap ? "visible" : "none");
-      const active = BASEMAPS.find((b) => b.id === basemap);
-      if (map.getLayer("base-labels")) map.setLayoutProperty("base-labels", "visibility", active?.labels ? "visible" : "none");
-      for (const o of imageryOverlays()) if (map.getLayer(`overlay-${o.id}`)) map.setLayoutProperty(`overlay-${o.id}`, "visibility", overlays.includes(o.id) ? "visible" : "none");
-    };
-    if (map.isStyleLoaded()) apply();
-    else map.once("load", apply);
+    if (mapRef.current) applyLayers(mapRef.current, basemap, overlays);
     storage.set("fa_basemap", basemap);
   }, [basemap, overlays]);
 
@@ -173,4 +137,11 @@ export function MapView({ center = [-30, 5], zoom = 1.6, hash, onReady, children
       {children}
     </div>
   );
+}
+
+function applyLayers(map: FireMap, basemap: string, overlays: string[]) {
+  const active = BASEMAPS.find((b) => b.id === basemap) ?? BASEMAPS[0]!;
+  for (const b of BASEMAPS) map.setVisible(`base-${b.id}`, b.id === active.id);
+  for (const l of LABEL_LAYERS) map.setVisible(`labels-${l.id}`, l.id === active.labels);
+  for (const o of imageryOverlays()) map.setVisible(`overlay-${o.id}`, overlays.includes(o.id));
 }

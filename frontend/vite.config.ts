@@ -20,7 +20,11 @@ export default defineConfig(({ mode }) => {
       chunkSizeWarningLimit: 1200,
       rollupOptions: {
         output: {
-          manualChunks: { maplibre: ["maplibre-gl"], react: ["react", "react-dom", "react-router-dom"] },
+          // Only the OpenLayers modules we import (not the package index) go into the map chunk.
+          manualChunks(id) {
+            if (/[\\/]node_modules[\\/](ol|rbush|quickselect|earcut|color-(space|parse|rgba|name))[\\/]/.test(id)) return "ol";
+            if (/[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler|@remix-run)[\\/]/.test(id)) return "react";
+          },
         },
       },
     },

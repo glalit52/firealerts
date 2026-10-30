@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse
 from .. import __version__, auth, worker
 from ..config import settings
 from ..db import SessionLocal, init_db
-from ..security import check_production, insecure_secret_key
+from ..security import insecure_secret_key
 from .routers import admin, alerts, assets, auth as auth_routes, billing, connectors, data, firedata, orgs, system
 
 log = logging.getLogger("firealerts")
@@ -38,7 +38,6 @@ TAGS = [
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    check_production()
     init_db()
     with SessionLocal() as s:
         auth.bootstrap(s)
@@ -108,4 +107,7 @@ def mount_frontend(app: FastAPI, root: Path) -> None:
         if path and target.is_file() and target.is_relative_to(root):
             cache = "public, max-age=31536000, immutable" if path.startswith("assets/") else "public, max-age=3600"
             return FileResponse(target, headers={"Cache-Control": cache})
+        if path.startswith("assets/"):
+            # A build file from an older deploy: a real 404 lets the open tab notice and reload.
+            raise HTTPException(404, "Not Found")
         return FileResponse(index, headers={"Cache-Control": "no-cache"})

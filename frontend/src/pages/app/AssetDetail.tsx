@@ -1,4 +1,3 @@
-import type { Map as MlMap, MapLayerMouseEvent } from "maplibre-gl";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { assets as assetsApi } from "../../api/endpoints";
@@ -14,7 +13,8 @@ import { compass, fmtHa, fmtKm, fmtNum, humanize, timeAgo } from "../../lib/form
 import { circlePolygon } from "../../lib/geo";
 import { useAsync, useDocumentTitle } from "../../lib/useAsync";
 import { MapView } from "../../map/MapView";
-import { addDetectionLayers, addLayer, annotateDetections, ensureSource, esc, fitGeometry, popup, removeImage, setData, setImage } from "../../map/utils";
+import type { FireMap } from "../../map/FireMap";
+import { addDetectionLayers, annotateDetections, circleStyle, esc, fillStyle, lineStyle } from "../../map/utils";
 import { BurnSeverityPanel, ExposurePanel, ForestLossPanel, HistoryPanel, ImageryPanel, RampLegend, RiskPanel, VegetationPanel } from "./asset/panels";
 import type { Overlay } from "./asset/panels";
 
@@ -105,7 +105,7 @@ export default function AssetDetail() {
   const summary = useAsync(() => assetsApi.summary(id), [id]);
   const [days, setDays] = useState(7);
   const dets = useAsync(() => assetsApi.detections(id, days, 25), [id, days]);
-  const [map, setMap] = useState<MlMap | null>(null);
+  const [map, setMap] = useState<FireMap | null>(null);
   const [tab, setTab] = useState<Tab>("risk");
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [opacity, setOpacity] = useState(0.9);
@@ -113,48 +113,47 @@ export default function AssetDetail() {
   const a = asset.data;
   useDocumentTitle(a?.name ?? "Asset");
 
-  const onReady = useCallback((m: MlMap) => {
-    for (const s of ["asset", "asset-buffer", "asset-threat", "near-inc"]) ensureSource(m, s);
-    addLayer(m, { id: "asset-threat-line", type: "line", source: "asset-threat", paint: { "line-color": "#8b93a7", "line-width": 1, "line-dasharray": [1, 3], "line-opacity": 0.6 } });
-    addLayer(m, { id: "asset-buffer-line", type: "line", source: "asset-buffer", paint: { "line-color": "#5aa9ff", "line-width": 1, "line-dasharray": [3, 3], "line-opacity": 0.7 } });
-    addLayer(m, { id: "asset-fill", type: "fill", source: "asset", paint: { "fill-color": "#5aa9ff", "fill-opacity": 0.07 } });
-    addLayer(m, { id: "asset-line", type: "line", source: "asset", paint: { "line-color": "#5aa9ff", "line-width": 2.2 } });
+  const onReady = useCallback((m: FireMap) => {
+    m.addVector("asset-threat-line", { source: "asset-threat", style: lineStyle("#8b93a7", 1, { dash: [2, 6], opacity: 0.6 }) });
+    m.addVector("asset-buffer-line", { source: "asset-buffer", style: lineStyle("#5aa9ff", 1, { dash: [6, 6], opacity: 0.7 }) });
+    m.addVector("asset-fill", { source: "asset", style: fillStyle("#5aa9ff", 0.07) });
+    m.addVector("asset-line", { source: "asset", style: lineStyle("#5aa9ff", 2.2) });
     addDetectionLayers(m, "dets", { heat: false });
-    addLayer(m, { id: "near-inc", type: "circle", source: "near-inc", paint: { "circle-radius": 9, "circle-color": "rgba(255,77,94,.15)", "circle-stroke-color": "#ff4d5e", "circle-stroke-width": 2 } });
-    m.on("click", "dets-pts", (e: MapLayerMouseEvent) => {
-      const p = e.features?.[0]?.properties as Record<string, string | number> | undefined;
-      if (!p) return;
-      popup([e.lngLat.lng, e.lngLat.lat], `<b>${esc(p.source)}</b><br>${esc(new Date(String(p.acq_time)).toLocaleString())}<br>FRP ${esc(fmtNum(Number(p.frp), 1))} MW · ${esc(CONFIDENCE_LABELS[String(p.confidence)] ?? "")} confidence<br>${Number(p.distance_km) === 0 ? "Inside the asset" : `${esc(p.distance_km)} km from the boundary`}`, m);
+    m.addVector("near-inc", { style: circleStyle(9, "rgba(255,77,94,.15)", "#ff4d5e", 2) });
+    m.onClick((e) => {
+      const det = e.hit("dets-pts");
+      if (det) {
+        const p = det.props as Record<string, string | number>;
+        m.popup(det.point ?? e.lngLat, `<b>${esc(p.source)}</b><br>${esc(new Date(String(p.acq_time)).toLocaleString())}<br>FRP ${esc(fmtNum(Number(p.frp), 1))} MW · ${esc(CONFIDENCE_LABELS[String(p.confidence)] ?? "")} confidence<br>${Number(p.distance_km) === 0 ? "Inside the asset" : `${esc(p.distance_km)} km from the boundary`}`);
+        return;
+      }
+      const inc = e.hit("near-inc");
+      if (inc) {
+        const p = inc.props as Record<string, string | number>;
+        m.popup(inc.point ?? e.lngLat, `<b>Incident · priority ${esc(p.priority)}</b><br>${esc(p.count)} pixels · ${esc(fmtNum(Number(p.frp_sum)))} MW FRP<br>${esc(fmtKm(Number(p.distance_km)))} ${esc(compass(Number(p.bearing_deg)))}<br><a href="/app/map?incident=${esc(p.id)}">Spread forecast →</a>`);
+      }
     });
-    m.on("click", "near-inc", (e: MapLayerMouseEvent) => {
-      const p = e.features?.[0]?.properties as Record<string, string | number> | undefined;
-      if (!p) return;
-      popup([e.lngLat.lng, e.lngLat.lat], `<b>Incident · priority ${esc(p.priority)}</b><br>${esc(p.count)} pixels · ${esc(fmtNum(Number(p.frp_sum)))} MW FRP<br>${esc(fmtKm(Number(p.distance_km)))} ${esc(compass(Number(p.bearing_deg)))}<br><a href="/app/map?incident=${esc(p.id)}">Spread forecast →</a>`, m);
-    });
-    for (const l of ["dets-pts", "near-inc"]) {
-      m.on("mouseenter", l, () => (m.getCanvas().style.cursor = "pointer"));
-      m.on("mouseleave", l, () => (m.getCanvas().style.cursor = ""));
-    }
+    m.hoverCursor(["dets-pts", "near-inc"]);
     setMap(m);
   }, []);
 
   useEffect(() => {
     if (!map || !a?.geometry) return;
-    setData(map, "asset", { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: a.geometry }] });
+    map.setData("asset", { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: a.geometry }] });
     const c: [number, number] = a.centroid;
     const rad = Math.sqrt((a.area_ha * 1e4) / Math.PI) / 1000;
-    setData(map, "asset-buffer", a.buffer_km > 0 ? { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: circlePolygon(c, rad + a.buffer_km) }] } : { type: "FeatureCollection", features: [] });
-    setData(map, "asset-threat", { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: circlePolygon(c, rad + a.threat_radius_km) }] });
-    fitGeometry(map, [a.geometry], { padding: 50, maxZoom: 13 });
+    map.setData("asset-buffer", a.buffer_km > 0 ? { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: circlePolygon(c, rad + a.buffer_km) }] } : { type: "FeatureCollection", features: [] });
+    map.setData("asset-threat", { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: circlePolygon(c, rad + a.threat_radius_km) }] });
+    map.fitGeometry([a.geometry], { padding: 50, maxZoom: 14 });
   }, [map, a]);
 
   useEffect(() => {
-    if (map && dets.data) setData(map, "dets", annotateDetections(dets.data));
+    if (map && dets.data) map.setData("dets", annotateDetections(dets.data));
   }, [map, dets.data]);
 
   useEffect(() => {
     if (!map || !summary.data) return;
-    setData(map, "near-inc", {
+    map.setData("near-inc", {
       type: "FeatureCollection",
       features: summary.data.incidents_nearby.map((i) => ({ type: "Feature", properties: { ...i }, geometry: { type: "Point", coordinates: [i.lon, i.lat] } })),
     });
@@ -162,12 +161,12 @@ export default function AssetDetail() {
 
   useEffect(() => {
     if (!map) return;
-    if (!overlay) removeImage(map, "s2-overlay");
-    else setImage(map, "s2-overlay", overlay.image.url, overlay.image.coordinates, { opacity, before: "asset-fill" });
+    if (!overlay) map.removeLayer("s2-overlay");
+    else map.setImage("s2-overlay", overlay.image.url, overlay.image.coordinates, { opacity, below: "asset-fill" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, overlay]);
   useEffect(() => {
-    if (map?.getLayer("s2-overlay")) map.setPaintProperty("s2-overlay", "raster-opacity", opacity);
+    map?.setOpacity("s2-overlay", opacity);
   }, [map, opacity]);
 
   if (asset.error) {

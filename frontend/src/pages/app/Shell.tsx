@@ -1,11 +1,12 @@
 import { Suspense, useEffect, useRef, useState } from "react";
+import { storage } from "../../api/client";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { auth as authApi, alerts as alertsApi, orgs, system } from "../../api/endpoints";
 import type { Status } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import {
   FlameLogo, IconBell, IconBuilding, IconChevronDown, IconDashboard, IconDatabase, IconKey, IconLogout, IconMap, IconMenu, IconPlug, IconPlus,
-  IconShield, IconTree, IconUser, IconUsers, IconX, IconCheck,
+  IconShield, IconSidebar, IconTree, IconUser, IconUsers, IconX, IconCheck,
 } from "../../components/Icons";
 import { useToast } from "../../components/Toast";
 import { Badge, Button, Input, Modal, Spinner } from "../../components/ui";
@@ -245,9 +246,30 @@ function VerifyBanner() {
   );
 }
 
+const COLLAPSED_KEY = "fa_nav_collapsed";
+
+/** Desktop sidebar: full (icons + labels) or collapsed to icons. Remembered per browser; Ctrl/⌘+B toggles it. */
+function useCollapsedNav() {
+  const [collapsed, setCollapsed] = useState(() => storage.get(COLLAPSED_KEY) === "1");
+  useEffect(() => storage.set(COLLAPSED_KEY, collapsed ? "1" : null), [collapsed]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b" && tag !== "INPUT" && tag !== "TEXTAREA") {
+        e.preventDefault();
+        setCollapsed((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, []);
+  return [collapsed, setCollapsed] as const;
+}
+
 export default function Shell() {
   const { me, epoch, sessionExpired, meta } = useAuth();
   const [navOpen, setNavOpen] = useState(false);
+  const [collapsed, setCollapsed] = useCollapsedNav();
   const [openAlerts, setOpenAlerts] = useState<number | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const loc = useLocation();
@@ -290,14 +312,14 @@ export default function Shell() {
   const isMap = loc.pathname === "/app/map";
 
   return (
-    <div className={`shell ${navOpen ? "nav-open" : ""}`}>
+    <div className={`shell ${navOpen ? "nav-open" : ""} ${collapsed ? "nav-collapsed" : ""}`}>
       <aside className="sidebar" aria-label="Main navigation">
         <div className="sidebar-brand">
           <Link to="/app" className="brand">
             <span className="logo">
               <FlameLogo size={20} />
             </span>
-            Firealerts
+            <span className="nav-label">Firealerts</span>
           </Link>
           <button className="close-btn show-sm" onClick={() => setNavOpen(false)} aria-label="Close navigation">
             <IconX />
@@ -305,31 +327,44 @@ export default function Shell() {
         </div>
         <nav className="nav">
           {NAV.map((n) => (
-            <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`}>
+            <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`} title={collapsed ? n.label : undefined}>
               <n.icon />
-              <span className="grow">{n.label}</span>
+              <span className="nav-label grow">{n.label}</span>
               {n.to === "/app/alerts" && openAlerts ? <span className="nav-count">{openAlerts > 99 ? "99+" : openAlerts}</span> : null}
             </NavLink>
           ))}
-          <div className="nav-section">Settings</div>
+          <div className="nav-section">
+            <span className="nav-label">Settings</span>
+          </div>
           {SETTINGS.filter((s) => !s.needsUser || me?.authenticated).map((n) => (
-            <NavLink key={n.to} to={n.to} className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`}>
+            <NavLink key={n.to} to={n.to} className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`} title={collapsed ? n.label : undefined}>
               <n.icon />
-              <span className="grow">{n.label}</span>
+              <span className="nav-label grow">{n.label}</span>
             </NavLink>
           ))}
           {me?.user?.is_superuser && (
-            <NavLink to="/app/admin" className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`}>
+            <NavLink to="/app/admin" className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`} title={collapsed ? "Platform admin" : undefined}>
               <IconShield />
-              <span className="grow">Platform admin</span>
+              <span className="nav-label grow">Platform admin</span>
             </NavLink>
           )}
         </nav>
         <div className="sidebar-foot">
+          <button
+            type="button"
+            className="nav-item collapse-toggle hide-sm"
+            onClick={() => setCollapsed((v) => !v)}
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={`${collapsed ? "Expand" : "Collapse"} sidebar (Ctrl/⌘ B)`}
+          >
+            <IconSidebar />
+            <span className="nav-label grow">Collapse</span>
+          </button>
           {status && (
-            <div className="feed-status">
+            <div className="feed-status" title={collapsed ? `${mode === "live" ? "Live feeds" : mode === "demo" ? "Demo data" : "Feeds"} · synced ${timeAgo(status.runs[0]?.finished_at)}` : undefined}>
               <span className={`status-dot ${status.runs[0]?.errors?.length ? "warn" : "ok"}`} />
-              <span className="grow">
+              <span className="nav-label grow">
                 <span className="small">{mode === "live" ? "Live feeds" : mode === "demo" ? "Demo data" : "Feeds"}</span>
                 <span className="tiny muted" style={{ display: "block" }}>
                   Synced {timeAgo(status.runs[0]?.finished_at)}
@@ -337,7 +372,7 @@ export default function Shell() {
               </span>
             </div>
           )}
-          {!me?.authenticated && !me?.auth_required && <div className="tiny muted" style={{ padding: "8px 12px 0" }}>Single-user mode: no sign-in required.</div>}
+          {!me?.authenticated && !me?.auth_required && <div className="nav-label tiny muted" style={{ padding: "8px 12px 0" }}>Single-user mode: no sign-in required.</div>}
         </div>
       </aside>
       <div className="scrim" onClick={() => setNavOpen(false)} aria-hidden="true" />

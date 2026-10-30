@@ -24,13 +24,23 @@ The UI and the API share one domain: there is no CORS, no proxy and no second UR
 | File | Purpose |
 |---|---|
 | [`Dockerfile`](../Dockerfile) | Stage 1 builds the React app. Stage 2 is the Python API, which serves that build from `/app/static`. |
-| [`railway.json`](../railway.json) | Dockerfile build, migrations before each deploy, health check on `/api/health`, one replica |
+| [`.railway/railway.ts`](../.railway/railway.ts) | Railway infrastructure-as-code: Dockerfile build, migrations before each deploy, health check on `/api/health`, one replica. Variables stay unmanaged (set them in Railway). |
+| [`package.json`](../package.json) | Only Railway's `railway` SDK, which the CLI needs to read `railway.ts` |
 
 ## 1. Create the project
 
 1. Push this repository to GitHub.
-2. In Railway: **New Project → Deploy from GitHub repo**, then pick the repository. Railway reads `railway.json`
-   and builds the root `Dockerfile`. The first deploy fails until step 3 is done. This is expected: the app
+2. In Railway: **New Project → Deploy from GitHub repo**, then pick the repository, and name the service
+   `fire-sense` (the name used in `.railway/railway.ts`). Then apply the service settings from the repo:
+
+   ```bash
+   npm install                # once: installs Railway's SDK for .railway/railway.ts
+   railway link               # pick the project
+   railway config plan        # preview: build, health check, pre-deploy migrate
+   railway config apply
+   ```
+
+   Railway then builds the root `Dockerfile`. The first deploy fails until step 3 is done. This is expected: the app
    refuses to start in production without a database and a secret key.
 3. In the same project: **+ Create → Database → PostgreSQL**.
 
@@ -120,6 +130,13 @@ docker run --rm -p 8000:8000 \
   firealerts
 open http://localhost:8000
 ```
+
+## Changing deploy settings
+
+Deploy settings live in [`.railway/railway.ts`](../.railway/railway.ts), not in the Railway dashboard. Edit the file,
+preview the change with `railway config plan`, then apply it with `railway config apply`. Variables are deliberately
+unmanaged (`variables: { managed: false }`), so `apply` never reads, changes or deletes `SECRET_KEY`, `DATABASE_URL`
+or any other variable.
 
 ## Variable reference
 

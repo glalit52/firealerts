@@ -3,7 +3,7 @@
 ```
             ┌──────────────── browser ────────────────┐
             │  React SPA (frontend/)                  │
-            │  MapLibre · NASA GIBS / EOX / Esri tiles│
+            │  OpenLayers · GIBS / EOX / Esri tiles   │
             └───────────────┬─────────────────────────┘
                             │ HTTPS  /api/*  (Bearer token, X-Org-Id)
 ┌───────────────────────────▼──────────────────────────────────────────────┐

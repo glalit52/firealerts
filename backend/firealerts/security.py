@@ -8,6 +8,7 @@ import hmac
 import json
 import logging
 import secrets
+import sys
 
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -78,3 +79,23 @@ def check_production() -> None:
         problems.append("DATABASE_URL must point to PostgreSQL (on Railway: DATABASE_URL=${{Postgres.DATABASE_URL}})")
     if problems:
         raise RuntimeError("refusing to start in production: " + "; ".join(problems))
+
+
+def exit_unless_production_ready() -> None:
+    """Run check_production and, on failure, print a short readable message and exit with status 1
+    (instead of a framework traceback that hides the reason)."""
+    try:
+        check_production()
+    except RuntimeError as exc:
+        sys.exit(
+            "\n".join(
+                [
+                    "",
+                    "=" * 72,
+                    f"Firealerts {exc}.",
+                    "Set the missing variables on the service and redeploy (see docs/RAILWAY.md).",
+                    "=" * 72,
+                    "",
+                ]
+            )
+        )

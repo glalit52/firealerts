@@ -1,61 +1,56 @@
-import maplibregl from "maplibre-gl";
-import type { GeoJSONSource, ImageSource, LayerSpecification, Map as MlMap } from "maplibre-gl";
-import type { FeatureCollection, Geometry } from "geojson";
-import type { AssetListItem, ImageCoordinates } from "../api/types";
-import { bboxOf, flatCoords } from "../lib/geo";
+/* Shared map layers and helpers (OpenLayers styles via FireMap). Zoom levels are OpenLayers zooms (256 px tiles). */
+import type { FeatureLike } from "ol/Feature";
+import { Circle, Fill, Stroke, Style } from "ol/style";
+import type { FeatureCollection } from "geojson";
+import type { AssetListItem } from "../api/types";
+import type { FireMap } from "./FireMap";
 
 export const EMPTY_FC: FeatureCollection = { type: "FeatureCollection", features: [] };
 
-export function ensureSource(map: MlMap, id: string, data: FeatureCollection = EMPTY_FC) {
-  if (!map.getSource(id)) map.addSource(id, { type: "geojson", data });
-}
+export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-export function setData(map: MlMap | null | undefined, id: string, data: FeatureCollection) {
-  const s = map?.getSource(id) as GeoJSONSource | undefined;
-  s?.setData(data);
-}
-
-export function addLayer(map: MlMap, layer: LayerSpecification, before?: string) {
-  if (map.getLayer(layer.id)) return;
-  map.addLayer(layer, before && map.getLayer(before) ? before : undefined);
-}
-
-export function setVisible(map: MlMap | null | undefined, id: string, on: boolean) {
-  if (map?.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
-}
-
-export function fitGeometry(map: MlMap, geoms: Geometry[], opts: { padding?: number | { top: number; bottom: number; left: number; right: number }; maxZoom?: number; duration?: number } = {}) {
-  const pts = geoms.flatMap((g) => flatCoords(g));
-  const b = bboxOf(pts);
-  if (!b) return;
-  map.fitBounds(
-    [
-      [b[0], b[1]],
-      [b[2], b[3]],
-    ],
-    { padding: opts.padding ?? 40, maxZoom: opts.maxZoom ?? 13, duration: opts.duration ?? 0 },
-  );
-}
-
-/** Add or update a georeferenced image overlay (forecast rasters, Sentinel-2 indices). */
-export function setImage(map: MlMap, id: string, url: string, coordinates: ImageCoordinates, opts: { opacity?: number; before?: string; visible?: boolean } = {}) {
-  const src = map.getSource(id) as ImageSource | undefined;
-  if (src) src.updateImage({ url, coordinates });
-  else {
-    map.addSource(id, { type: "image", url, coordinates });
-    map.addLayer(
-      { id, type: "raster", source: id, paint: { "raster-opacity": opts.opacity ?? 0.85, "raster-resampling": "nearest", "raster-fade-duration": 0 }, layout: { visibility: opts.visible === false ? "none" : "visible" } },
-      opts.before && map.getLayer(opts.before) ? opts.before : undefined,
-    );
+/** Styles are immutable and reused: one per distinct look, so thousands of points stay cheap to draw. */
+const cache = new Map<string, Style>();
+function cached(key: string, make: () => Style): Style {
+  let s = cache.get(key);
+  if (!s) {
+    s = make();
+    cache.set(key, s);
   }
-  if (opts.visible !== undefined) setVisible(map, id, opts.visible);
+  return s;
 }
 
-export function removeImage(map: MlMap | null | undefined, id: string) {
-  if (!map) return;
-  if (map.getLayer(id)) map.removeLayer(id);
-  if (map.getSource(id)) map.removeSource(id);
+export function fillStyle(color: string, opacity: number): Style {
+  return cached(`fill|${color}|${opacity}`, () => new Style({ fill: new Fill({ color: withAlpha(color, opacity) }) }));
 }
+
+export function lineStyle(color: string, width: number, opts: { dash?: number[]; opacity?: number } = {}): Style {
+  return cached(`line|${color}|${width}|${opts.dash ?? ""}|${opts.opacity ?? 1}`, () => new Style({ stroke: new Stroke({ color: withAlpha(color, opts.opacity ?? 1), width, lineDash: opts.dash, lineCap: "round", lineJoin: "round" }) }));
+}
+
+export function circleStyle(radius: number, fill: string, stroke?: string, strokeWidth = 0): Style {
+  return cached(`circle|${radius}|${fill}|${stroke}|${strokeWidth}`, () => new Style({ image: new Circle({ radius, fill: new Fill({ color: fill }), stroke: stroke && strokeWidth ? new Stroke({ color: stroke, width: strokeWidth }) : undefined }) }));
+}
+
+/** "#rrggbb" + opacity → "rgba(...)"; other colour strings pass through. */
+export function withAlpha(color: string, opacity: number): string {
+  if (opacity >= 1 || !/^#[0-9a-f]{6}$/i.test(color)) return color;
+  const n = parseInt(color.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${opacity})`;
+}
+
+/** Linear interpolation over [stop, value] pairs. */
+export function lerpStops(x: number, stops: [number, number][]): number {
+  if (x <= stops[0]![0]) return stops[0]![1];
+  for (let i = 1; i < stops.length; i++) {
+    const [x1, y1] = stops[i]!;
+    const [x0, y0] = stops[i - 1]!;
+    if (x <= x1) return y0 + ((x - x0) / (x1 - x0)) * (y1 - y0);
+  }
+  return stops[stops.length - 1]![1];
+}
+
+export const prop = (f: FeatureLike, k: string) => f.get(k) as unknown;
 
 /** Asset polygons as a FeatureCollection (requires geometry). */
 export function assetsToFC(items: AssetListItem[]): FeatureCollection {
@@ -67,58 +62,46 @@ export function assetsToFC(items: AssetListItem[]): FeatureCollection {
   };
 }
 
-/** Standard asset layers (fill, outline, label-less). */
-export function addAssetLayers(map: MlMap, source = "assets") {
-  ensureSource(map, source);
-  addLayer(map, { id: `${source}-fill`, type: "fill", source, paint: { "fill-color": "#5aa9ff", "fill-opacity": 0.08 } });
-  addLayer(map, {
-    id: `${source}-line`,
-    type: "line",
-    source,
-    paint: { "line-color": ["case", [">", ["coalesce", ["get", "open_alerts"], 0], 0], "#ff9a3c", "#5aa9ff"], "line-width": 1.8 },
-  });
+/** Standard asset layers: `${source}-fill` (clickable) and `${source}-line` (orange when the asset has open alerts). */
+export function addAssetLayers(map: FireMap, source = "assets") {
+  map.addVector(`${source}-fill`, { source, style: fillStyle("#5aa9ff", 0.08) });
+  map.addVector(`${source}-line`, { source, style: (f) => lineStyle(Number(prop(f, "open_alerts") ?? 0) > 0 ? "#ff9a3c" : "#5aa9ff", 1.8) });
 }
 
-export function popup(lngLat: [number, number], html: string, map: MlMap) {
-  return new maplibregl.Popup({ offset: 8, maxWidth: "300px" }).setLngLat(lngLat).setHTML(html).addTo(map);
+const AGE_STEPS: [number, string][] = [
+  [12, "#b3263b"],
+  [6, "#ff6a2b"],
+  [1, "#ffb02b"],
+  [-Infinity, "#fff3b0"],
+];
+
+/** Detection point: colour by age, size by FRP and zoom, white ring for geostationary pixels. */
+export function detectionStyle(f: FeatureLike, zoom: number): Style {
+  const frp = Number(prop(f, "frp") ?? 5) || 5;
+  const age = Number(prop(f, "age_h") ?? 0);
+  const geo = prop(f, "kind") === "geo";
+  const small = lerpStops(frp, [[0, 2], [200, 5]]);
+  const large = lerpStops(frp, [[0, 4], [200, 11]]);
+  const r = Math.round(lerpStops(zoom, [[6, small], [13, large]]) * 2) / 2;
+  const color = AGE_STEPS.find(([h]) => age >= h)![1];
+  return circleStyle(r, color, geo ? "#ffffff" : "rgba(0,0,0,0.6)", geo ? 1 : 0.5);
 }
 
-export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-
-/** Detections: heatmap at low zoom, age-coloured circles when zoomed in. */
-export function addDetectionLayers(map: MlMap, source = "dets", opts: { heat?: boolean; minzoom?: number } = {}) {
-  ensureSource(map, source);
-  if (opts.heat !== false) {
-    addLayer(map, {
-      id: `${source}-heat`,
-      type: "heatmap",
+/** Detections: heatmap when zoomed out, age-coloured points when zoomed in. Layers: `${source}-heat`, `${source}-pts`. */
+export function addDetectionLayers(map: FireMap, source = "dets", opts: { heat?: boolean } = {}) {
+  const heat = opts.heat !== false;
+  if (heat) {
+    map.addHeatmap(`${source}-heat`, {
       source,
-      maxzoom: 7,
-      paint: {
-        "heatmap-weight": ["interpolate", ["linear"], ["coalesce", ["get", "frp"], 5], 0, 0.2, 100, 1],
-        "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 0, 0.6, 7, 2],
-        "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 0, 4, 7, 18],
-        "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"], 0, "rgba(0,0,0,0)", 0.2, "#7a1f2b", 0.45, "#e0442a", 0.7, "#ff9f43", 1, "#fff3b0"],
-        "heatmap-opacity": ["interpolate", ["linear"], ["zoom"], 5, 0.9, 7, 0],
-      },
+      maxZoom: 8,
+      gradient: ["rgba(0,0,0,0)", "#7a1f2b", "#e0442a", "#ff9f43", "#fff3b0"],
+      radius: ["interpolate", ["linear"], ["zoom"], 1, 4, 8, 18],
+      blur: ["interpolate", ["linear"], ["zoom"], 1, 6, 8, 16],
+      weight: (p) => Math.min(1, Math.max(0.2, (Number(p.frp ?? 5) || 5) / 100)),
     });
   }
-  const minzoom = opts.minzoom ?? (opts.heat === false ? 0 : 4.5);
-  addLayer(map, {
-    id: `${source}-pts`,
-    type: "circle",
-    source,
-    minzoom,
-    paint: {
-      "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, ["interpolate", ["linear"], ["coalesce", ["get", "frp"], 5], 0, 2, 200, 5], 12, ["interpolate", ["linear"], ["coalesce", ["get", "frp"], 5], 0, 4, 200, 11]],
-      "circle-color": ["step", ["coalesce", ["get", "age_h"], 0], "#fff3b0", 1, "#ffb02b", 6, "#ff6a2b", 12, "#b3263b"],
-      "circle-stroke-color": ["match", ["get", "kind"], "geo", "#ffffff", "rgba(0,0,0,0.6)"],
-      "circle-stroke-width": ["match", ["get", "kind"], "geo", 1, 0.5],
-      ...(opts.heat === false
-        ? { "circle-opacity": 0.95 }
-        : { "circle-opacity": ["interpolate", ["linear"], ["zoom"], 4.5, 0, 5.5, 0.95], "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], 4.5, 0, 5.5, 1] }),
-    },
-  });
+  const view = map.ol.getView();
+  map.addVector(`${source}-pts`, { source, minZoom: heat ? 5.5 : undefined, style: (f, res) => detectionStyle(f, view.getZoomForResolution(res) ?? 6) });
 }
 
 export function annotateDetections<T extends FeatureCollection>(fc: T, now = Date.now()): T {

@@ -1,6 +1,6 @@
 # Firealerts web app
 
-React 18 + TypeScript + Vite single-page app for the Firealerts API (MapLibre GL for maps, no UI framework).
+React 18 + TypeScript + Vite single-page app for the Firealerts API (OpenLayers for maps, no UI framework).
 
 ```bash
 npm install
@@ -24,7 +24,7 @@ Run the backend alongside it, e.g. `cd ../backend && DATA_MODE=demo uvicorn fire
 src/api/        typed fetch client (bearer token + X-Org-Id, 401/402 handling) and endpoint functions
 src/auth/       auth context: current user, organisations, sign-in/out, org switching
 src/components/ UI kit (buttons, inputs, modal, drawer, tabs, table, toasts), charts, connector form
-src/map/        MapLibre wrapper, basemaps & imagery overlays (NASA GIBS, EOX, Esri, CARTO), polygon/circle draw tool
+src/map/        OpenLayers wrapper (FireMap), keyless basemaps & imagery overlays (Esri, EOX, NASA GIBS), polygon/circle draw tool
 src/pages/      landing, auth flows, and the app: overview, live map, assets, asset detail, alerts,
                 integrations, data, settings (profile, organisation & billing, team, API keys), admin
 src/styles/     design tokens and styles

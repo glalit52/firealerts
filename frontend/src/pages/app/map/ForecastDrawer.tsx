@@ -1,6 +1,4 @@
 /* Incident / what-if spread forecast drawer: fetches the forecast and draws it on the map. */
-import maplibregl from "maplibre-gl";
-import type { Map as MlMap } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import { fire } from "../../../api/endpoints";
 import type { ForecastParams } from "../../../api/endpoints";
@@ -10,17 +8,18 @@ import { Button, Checkbox, Drawer, Notice, Select, Tile } from "../../../compone
 import { FUEL_COLORS, HORIZON_COLORS, dangerInfo, isGeoSource } from "../../../lib/constants";
 import { compass, fmtDateTime, fmtNum, timeAgo } from "../../../lib/format";
 import { flatCoords } from "../../../lib/geo";
-import { EMPTY_FC, removeImage, setData, setImage, setVisible } from "../../../map/utils";
+import type { FireMap } from "../../../map/FireMap";
+import { EMPTY_FC } from "../../../map/utils";
 
 export type ForecastTarget = { kind: "incident"; inc: Incident } | { kind: "whatif"; lat: number; lon: number };
 
 const IMAGES = { arrival: 0.85, burn: 0.9, fuel: 0.75 } as const;
 type ImgName = keyof typeof IMAGES;
 
-export function clearForecast(map: MlMap | null) {
+export function clearForecast(map: FireMap | null) {
   if (!map) return;
-  for (const s of ["fc-perims", "fc-seed", "fc-burn"]) setData(map, s, EMPTY_FC);
-  for (const n of Object.keys(IMAGES)) removeImage(map, `fc-img-${n}`);
+  for (const s of ["fc-perims", "fc-seed", "fc-burn"]) map.setData(s, EMPTY_FC);
+  for (const n of Object.keys(IMAGES)) map.removeLayer(`fc-img-${n}`);
 }
 
 function FuelBar({ mix, fuels }: { mix: Record<string, number>; fuels: Fuel[] }) {
@@ -45,7 +44,7 @@ function FuelBar({ mix, fuels }: { mix: Record<string, number>; fuels: Fuel[] })
   );
 }
 
-export function ForecastDrawer({ map, target, fuels, onClose }: { map: MlMap; target: ForecastTarget; fuels: Fuel[]; onClose: () => void }) {
+export function ForecastDrawer({ map, target, fuels, onClose }: { map: FireMap; target: ForecastTarget; fuels: Fuel[]; onClose: () => void }) {
   const [opts, setOpts] = useState<Required<Pick<ForecastParams, "fuel" | "model" | "hours" | "curing">>>({ fuel: "auto", model: "auto", hours: 24, curing: 85 });
   const [draft, setDraft] = useState(opts);
   const [fc, setFc] = useState<Forecast | null>(null);
@@ -84,31 +83,29 @@ export function ForecastDrawer({ map, target, fuels, onClose }: { map: MlMap; ta
     const feats = r.perimeters.features
       .map((f) => ({ ...f, properties: { ...f.properties, color: HORIZON_COLORS[f.properties.horizon_h] ?? "#ff6a2b" } }))
       .sort((a, b) => b.properties.horizon_h - a.properties.horizon_h);
-    setData(map, "fc-perims", { type: "FeatureCollection", features: feats });
-    setData(map, "fc-seed", { type: "FeatureCollection", features: [r.seed] });
-    setData(map, "fc-burn", r.burn_probability);
+    map.setData("fc-perims", { type: "FeatureCollection", features: feats });
+    map.setData("fc-seed", { type: "FeatureCollection", features: [r.seed] });
+    map.setData("fc-burn", r.burn_probability);
     if (r.images) {
       for (const [name, opacity] of Object.entries(IMAGES) as [ImgName, number][]) {
-        setImage(map, `fc-img-${name}`, r.images[name], r.images.coordinates, { opacity, before: "fc-perims-p90", visible: name === "arrival" ? show.arrival : name === "fuel" ? show.fuel : show.burn });
+        map.setImage(`fc-img-${name}`, r.images[name], r.images.coordinates, { opacity, below: "fc-perims-p90", visible: name === "arrival" ? show.arrival : name === "fuel" ? show.fuel : show.burn });
       }
-    } else for (const n of Object.keys(IMAGES)) removeImage(map, `fc-img-${n}`);
+    } else for (const n of Object.keys(IMAGES)) map.removeLayer(`fc-img-${n}`);
     const outer = feats.find((f) => f.properties.kind === "p90");
     const pts = outer ? flatCoords(outer.geometry) : [];
     if (pts.length) {
-      const b = new maplibregl.LngLatBounds();
-      pts.forEach((c) => b.extend(c));
-      const wide = map.getContainer().clientWidth > 900;
-      map.fitBounds(b, { padding: wide ? { top: 70, bottom: 60, left: 60, right: 480 } : 30, maxZoom: 13, duration: 800 });
+      const wide = map.width > 900;
+      map.fitPoints(pts, { padding: wide ? { top: 70, bottom: 60, left: 60, right: 480 } : 30, maxZoom: 14, duration: 800 });
     }
   }
 
   useEffect(() => {
-    setVisible(map, "fc-perims-p90", show.p90);
+    map.setVisible("fc-perims-p90", show.p90);
     const raster = fc?.model === "raster" && !!fc.images;
-    setVisible(map, "fc-burn-fill", show.burn && !raster);
-    setVisible(map, "fc-img-burn", show.burn && raster);
-    setVisible(map, "fc-img-arrival", show.arrival);
-    setVisible(map, "fc-img-fuel", show.fuel);
+    map.setVisible("fc-burn-fill", show.burn && !raster);
+    map.setVisible("fc-img-burn", show.burn && raster);
+    map.setVisible("fc-img-arrival", show.arrival);
+    map.setVisible("fc-img-fuel", show.fuel);
   }, [show, fc, map]);
 
   const inc = target.kind === "incident" ? (fc?.incident ?? target.inc) : null;

@@ -339,26 +339,28 @@ pre.code { font-family: var(--mono); font-size: 12px; background: var(--bg-2); b
 
 /* map container */
 .map-box { position: relative; width: 100%; height: 100%; min-height: 240px; background: #0d1016; border-radius: inherit; overflow: hidden; }
-.map-box .maplibregl-map { position: absolute; inset: 0; }
+.map-box .ol-viewport { position: absolute !important; inset: 0; }
 .map-card { height: 420px; border-radius: var(--radius-lg); overflow: hidden; border: 1px solid var(--line); position: relative; }
-.maplibregl-popup-content { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); font-size: 12px; padding: 10px 12px; font-family: var(--font); }
-.maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: var(--panel) !important; }
-.maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: var(--panel) !important; }
-.maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--panel) !important; }
-.maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--panel) !important; }
-.maplibregl-popup-close-button { color: var(--muted); font-size: 16px; padding: 2px 6px; }
-.maplibregl-ctrl-group { background: var(--panel) !important; border: 1px solid var(--line); box-shadow: none !important; }
-.maplibregl-ctrl-group button + button { border-top: 1px solid var(--line) !important; }
-.maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(0.9); }
-.maplibregl-ctrl-scale { background: rgba(18, 21, 28, 0.8) !important; color: var(--text-2) !important; border-color: var(--muted) !important; }
-.maplibregl-ctrl-attrib { background: rgba(11, 13, 18, 0.7) !important; color: var(--muted); font-size: 10px; }
-.maplibregl-ctrl-attrib a { color: var(--text-2) !important; }
-.maplibregl-ctrl-attrib-button { filter: invert(1); }
+.ol-popup { position: relative; min-width: 180px; max-width: 300px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); font-size: 12px; line-height: 1.5; padding: 10px 26px 10px 12px; font-family: var(--font); }
+.ol-popup::after { content: ""; position: absolute; left: 50%; bottom: -7px; width: 12px; height: 12px; margin-left: -6px; background: var(--panel); border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); transform: rotate(45deg); }
+.ol-popup-close { position: absolute; top: 2px; right: 4px; border: 0; background: none; color: var(--muted); font-size: 16px; line-height: 1; padding: 2px 6px; cursor: pointer; }
+.ol-popup-close:hover { color: var(--text); }
+.map-box .ol-zoom { top: auto; left: auto; right: 10px; bottom: 30px; background: none; padding: 0; }
+.map-box .ol-zoom button { background: var(--panel); color: var(--text); border: 1px solid var(--line); width: 29px; height: 29px; margin: 0; border-radius: 0; font-size: 18px; font-weight: 400; cursor: pointer; }
+.map-box .ol-zoom .ol-zoom-in { border-radius: 6px 6px 0 0; border-bottom: 0; }
+.map-box .ol-zoom .ol-zoom-out { border-radius: 0 0 6px 6px; }
+.map-box .ol-zoom button:hover, .map-box .ol-zoom button:focus { background: var(--panel-2, #1a1f2a); outline: none; }
+.map-box .ol-scale-line { left: 10px; bottom: 10px; background: rgba(18, 21, 28, 0.8); border-radius: 4px; padding: 2px 4px; }
+.map-box .ol-scale-line-inner { color: var(--text-2); border-color: var(--muted); font-size: 10px; }
+.map-box .ol-attribution { right: 0; bottom: 0; border-radius: 6px 0 0 0; background: rgba(11, 13, 18, 0.7); color: var(--muted); font-size: 10px; }
+.map-box .ol-attribution a { color: var(--text-2); }
+.map-box .ol-attribution button { background: rgba(18, 21, 28, 0.9); color: var(--text-2); border: 0; }
+.map-box .ol-attribution:not(.ol-collapsed) { background: rgba(11, 13, 18, 0.85); }
 .map-overlay { position: absolute; z-index: 3; background: rgba(18, 21, 28, 0.92); border: 1px solid var(--line); border-radius: var(--radius); backdrop-filter: blur(6px); box-shadow: var(--shadow-sm); }
 .layer-switcher { position: absolute; z-index: 4; }
 .layer-switcher .panel { position: absolute; top: 40px; right: 0; width: 250px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .layer-switcher .opt { display: flex; align-items: center; gap: 9px; font-size: 13px; cursor: pointer; padding: 4px 2px; border-radius: 6px; }
 .layer-switcher .opt input { flex: none; }
 .layer-switcher .opt small { display: block; color: var(--muted); font-size: 11px; }
-.picking .maplibregl-canvas { cursor: crosshair !important; }
+.picking, .picking .ol-viewport { cursor: crosshair !important; }
 .layer-switcher > .btn.map-overlay { position: relative; }

@@ -1,5 +1,6 @@
-/* Basemaps and imagery overlays — all tile endpoints live here so they are easy to change. */
-import type { StyleSpecification } from "maplibre-gl";
+/* Basemaps, label overlays and imagery overlays: all tile endpoints live here so they are easy to change.
+ * Every source is a public XYZ tile service that needs no API key or account (checked October 2026;
+ * CARTO's basemaps were dropped because they started requiring a key). */
 
 export interface RasterLayerDef {
   id: string;
@@ -9,30 +10,35 @@ export interface RasterLayerDef {
   tileSize: number;
   maxzoom?: number;
   attribution: string;
-  /** Show the CARTO label overlay on top (useful for imagery basemaps). */
-  labels?: boolean;
+  /** Id of the label layer (from LABEL_LAYERS) drawn on top of this basemap. */
+  labels?: string;
   opacity?: number;
 }
+
+const esri = (service: string) => [`https://server.arcgisonline.com/ArcGIS/rest/services/${service}/MapServer/tile/{z}/{y}/{x}`];
+// Exact copyright text published by each Esri service (…/MapServer?f=json → copyrightText).
+const ESRI_CANVAS = "Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS user community";
 
 export const BASEMAPS: RasterLayerDef[] = [
   {
     id: "dark",
     label: "Dark",
-    description: "CARTO dark streets",
-    tiles: ["a", "b", "c"].map((s) => `https://${s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png`),
+    description: "Esri dark gray canvas",
+    tiles: esri("Canvas/World_Dark_Gray_Base"),
     tileSize: 256,
-    maxzoom: 19,
-    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors © <a href="https://carto.com/attributions">CARTO</a>',
+    maxzoom: 16,
+    attribution: ESRI_CANVAS,
+    labels: "dark-labels",
   },
   {
     id: "imagery",
     label: "Satellite",
     description: "Esri World Imagery",
-    tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+    tiles: esri("World_Imagery"),
     tileSize: 256,
     maxzoom: 18,
-    attribution: "Imagery © Esri, Maxar, Earthstar Geographics",
-    labels: true,
+    attribution: "Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community",
+    labels: "places",
   },
   {
     id: "s2cloudless",
@@ -42,19 +48,15 @@ export const BASEMAPS: RasterLayerDef[] = [
     tileSize: 256,
     maxzoom: 15,
     attribution: 'Sentinel-2 cloudless 2023 by <a href="https://s2maps.eu">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2023)',
-    labels: true,
+    labels: "places",
   },
 ];
 
-export const LABELS: RasterLayerDef = {
-  id: "labels",
-  label: "Labels",
-  description: "Place names",
-  tiles: ["a", "b", "c"].map((s) => `https://${s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}@2x.png`),
-  tileSize: 256,
-  maxzoom: 19,
-  attribution: "© CARTO",
-};
+/** Transparent label tiles drawn above the basemap (and below the data layers). */
+export const LABEL_LAYERS: RasterLayerDef[] = [
+  { id: "dark-labels", label: "Labels", description: "Place names (dark)", tiles: esri("Canvas/World_Dark_Gray_Reference"), tileSize: 256, maxzoom: 16, attribution: ESRI_CANVAS },
+  { id: "places", label: "Labels", description: "Boundaries and places", tiles: esri("Reference/World_Boundaries_and_Places"), tileSize: 256, maxzoom: 18, attribution: ESRI_CANVAS },
+];
 
 /** Yesterday (UTC) as YYYY-MM-DD: GIBS daily mosaics are complete for the previous day. */
 export function gibsDate(now: Date = new Date()): string {
@@ -93,33 +95,3 @@ export function imageryOverlays(date: string = gibsDate()): RasterLayerDef[] {
 }
 
 export const DEFAULT_BASEMAP = "dark";
-
-/** A style with every basemap and overlay as hidden raster layers; the active basemap is visible. */
-export function buildStyle(basemap: string = DEFAULT_BASEMAP, overlays: string[] = []): StyleSpecification {
-  const ov = imageryOverlays();
-  const all = [...BASEMAPS, ...ov, LABELS];
-  const active = BASEMAPS.find((b) => b.id === basemap) ?? BASEMAPS[0]!;
-  const sources: StyleSpecification["sources"] = {};
-  for (const l of all) {
-    sources[l.id] = { type: "raster", tiles: l.tiles, tileSize: l.tileSize, maxzoom: l.maxzoom, attribution: l.attribution };
-  }
-  return {
-    version: 8,
-    sources,
-    layers: [
-      { id: "background", type: "background", paint: { "background-color": "#0d1016" } },
-      ...BASEMAPS.map((b) => ({ id: `base-${b.id}`, type: "raster" as const, source: b.id, layout: { visibility: (b.id === active.id ? "visible" : "none") as "visible" | "none" } })),
-      ...ov.map((o) => ({
-        id: `overlay-${o.id}`,
-        type: "raster" as const,
-        source: o.id,
-        paint: { "raster-opacity": o.opacity ?? 1 },
-        layout: { visibility: (overlays.includes(o.id) ? "visible" : "none") as "visible" | "none" },
-      })),
-      { id: "base-labels", type: "raster", source: LABELS.id, layout: { visibility: active.labels ? "visible" : "none" } },
-    ],
-  };
-}
-
-/** Id of the topmost raster (basemap) layer: data layers inserted below it would be hidden, so add above this. */
-export const BASE_TOP_LAYER = "base-labels";
