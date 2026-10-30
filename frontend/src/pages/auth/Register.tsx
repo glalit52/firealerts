@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { auth } from "../../api/endpoints";
 import type { Verification } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
@@ -9,7 +9,7 @@ import { Button, ButtonLink, Input, Notice } from "../../components/ui";
 import { AuthLayout, safeNext } from "./AuthLayout";
 
 export default function Register() {
-  const { me, signIn } = useAuth();
+  const { me, signIn, loading } = useAuth();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const next = safeNext(params.get("next"));
@@ -38,6 +38,9 @@ export default function Register() {
       setBusy(false);
     }
   };
+
+  // Already signed in (and not mid-sign-up, where we sign in first and then show the verification step).
+  if (!loading && me?.authenticated && !busy && !verification) return <Navigate to={next} replace />;
 
   if (verification) {
     return (

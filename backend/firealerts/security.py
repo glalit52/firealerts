@@ -65,3 +65,16 @@ def sign(secret: str, payload: bytes) -> str:
 
 def insecure_secret_key() -> bool:
     return settings.secret_key in ("", "dev-insecure-change-me") or len(settings.secret_key) < 16
+
+
+def check_production() -> None:
+    """With ENVIRONMENT=production, refuse to start on settings that lose data or weaken security."""
+    if not settings.production:
+        return
+    problems = []
+    if insecure_secret_key():
+        problems.append("SECRET_KEY must be a long random string (e.g. `openssl rand -hex 32`)")
+    if settings.database_url.startswith("sqlite"):
+        problems.append("DATABASE_URL must point to PostgreSQL (on Railway: DATABASE_URL=${{Postgres.DATABASE_URL}})")
+    if problems:
+        raise RuntimeError("refusing to start in production: " + "; ".join(problems))

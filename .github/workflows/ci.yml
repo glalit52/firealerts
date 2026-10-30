@@ -50,3 +50,22 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the production image (Railway)
+        run: docker build -t firealerts:ci .
+      - name: Smoke test (API + SPA on one port)
+        run: |
+          docker network create ci
+          docker run -d --name db --network ci -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=firealerts postgres:16-alpine
+          for i in $(seq 1 30); do docker exec db pg_isready -U postgres && break; sleep 1; done
+          docker run -d --name app --network ci -p 8000:9000 -e PORT=9000 -e DATA_MODE=demo -e GOES_ENABLED=false \
+            -e DATABASE_URL=postgresql://postgres:postgres@db:5432/firealerts -e SECRET_KEY=ci-secret-key-0123456789abcdef firealerts:ci
+          for i in $(seq 1 60); do curl -fs localhost:8000/api/health && break; sleep 2; done
+          curl -fs localhost:8000/api/health
+          curl -fs localhost:8000/app/alerts | grep -q '<div id="root">'
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/api/assets)" = 401
+          docker logs app

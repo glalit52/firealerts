@@ -11,6 +11,7 @@ os.environ["MODEL_PATH"] = f"{_tmp}/no-model.joblib"
 os.environ["SECRET_KEY"] = "test-secret-key-for-encryption"
 os.environ["DEV_EXPOSE_EMAIL_LINKS"] = "1"
 os.environ["SUPERUSER_EMAILS"] = "root@example.com"
+os.environ["REGISTER_LIMIT_PER_HOUR"] = "0"
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import itertools  # noqa: E402

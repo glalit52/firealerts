@@ -1,8 +1,6 @@
 import { Suspense, lazy } from "react";
-import type { ReactNode } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { useAuth } from "./auth/AuthContext";
-import { Spinner } from "./components/ui";
+import { Navigate, Route, Routes } from "react-router-dom";
+import { GuestOnly, PageSpinner, RequireApp, RequireSuperuser } from "./auth/guards";
 import { PlanLimitNotice } from "./components/PlanLimitNotice";
 
 const Landing = lazy(() => import("./pages/Landing"));
@@ -28,36 +26,29 @@ const ApiKeys = lazy(() => import("./pages/app/settings/ApiKeys"));
 const Admin = lazy(() => import("./pages/app/Admin"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
-export function PageSpinner() {
-  return (
-    <div className="page-loading">
-      <Spinner size="lg" />
-    </div>
-  );
-}
-
-function RequireApp({ children }: { children: ReactNode }) {
-  const { loading, canUseApp } = useAuth();
-  const loc = useLocation();
-  if (loading) return <PageSpinner />;
-  if (!canUseApp) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search + loc.hash)}`} replace />;
-  return <>{children}</>;
-}
-
-function RequireSuperuser({ children }: { children: ReactNode }) {
-  const { me } = useAuth();
-  if (!me?.user?.is_superuser) return <Navigate to="/app" replace />;
-  return <>{children}</>;
-}
-
 export function App() {
   return (
     <Suspense fallback={<PageSpinner />}>
       <Routes>
         <Route path="/" element={<Landing />} />
-        <Route path="/login" element={<Login />} />
+        <Route
+          path="/login"
+          element={
+            <GuestOnly>
+              <Login />
+            </GuestOnly>
+          }
+        />
+        {/* Register redirects signed-in users itself: it signs the user in before showing the verification step. */}
         <Route path="/register" element={<Register />} />
-        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route
+          path="/forgot-password"
+          element={
+            <GuestOnly>
+              <ForgotPassword />
+            </GuestOnly>
+          }
+        />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/verify-email" element={<VerifyEmail />} />
         <Route path="/invite/:token" element={<Invite />} />

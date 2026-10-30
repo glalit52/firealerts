@@ -17,14 +17,36 @@ def _list(name: str, default: str) -> list[str]:
     return [p.strip() for p in os.getenv(name, default).split(",") if p.strip()]
 
 
+def normalize_database_url(url: str) -> str:
+    """Hosting platforms (Railway, Heroku, Render...) hand out ``postgres://`` or ``postgresql://``
+    URLs, which SQLAlchemy maps to psycopg2. We ship psycopg 3, so name that driver explicitly."""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
+def _public_origin() -> str:
+    """Public HTTPS origin: APP_URL, else the domain Railway assigns to the service."""
+    explicit = os.getenv("APP_URL") or os.getenv("PUBLIC_URL")
+    if explicit:
+        return explicit.rstrip("/")
+    domain = os.getenv("RAILWAY_PUBLIC_DOMAIN")
+    return f"https://{domain}" if domain else ""
+
+
 @dataclass
 class Settings:
     # "live" uses real satellite/weather feeds, "demo" uses synthetic data, "auto"
     # tries live and falls back to demo when the feeds are unreachable.
     data_mode: str = field(default_factory=lambda: os.getenv("DATA_MODE", "auto").lower())
     database_url: str = field(
-        default_factory=lambda: os.getenv("DATABASE_URL", "sqlite:///./data/firealerts.db")
+        default_factory=lambda: normalize_database_url(os.getenv("DATABASE_URL", "sqlite:///./data/firealerts.db"))
     )
+    # "production" turns configuration mistakes (dev SECRET_KEY, SQLite) into startup errors.
+    environment: str = field(default_factory=lambda: os.getenv("ENVIRONMENT", "development").lower())
+    # Built frontend (index.html + assets/) to serve from the API process; empty = API only.
+    static_dir: str = field(default_factory=lambda: os.getenv("STATIC_DIR", ""))
     poll_minutes: float = field(default_factory=lambda: float(os.getenv("POLL_MINUTES", "10")))
     # Detections are archived this long (fire history per asset, model training, exports).
     retention_hours: int = field(default_factory=lambda: int(os.getenv("RETENTION_HOURS", str(24 * 400))))
@@ -38,7 +60,7 @@ class Settings:
     # Security / web
     secret_key: str = field(default_factory=lambda: os.getenv("SECRET_KEY", "dev-insecure-change-me"))
     cors_origins: list[str] = field(default_factory=lambda: _list("CORS_ORIGINS", "http://localhost:5173,http://localhost:3000,http://localhost:8080"))
-    app_url: str = field(default_factory=lambda: os.getenv("APP_URL", os.getenv("PUBLIC_URL", "http://localhost:5173")))
+    app_url: str = field(default_factory=lambda: _public_origin() or "http://localhost:5173")
     superuser_emails: list[str] = field(default_factory=lambda: [e.lower() for e in _list("SUPERUSER_EMAILS", "")])
     require_email_verification: bool = field(default_factory=lambda: _bool("REQUIRE_EMAIL_VERIFICATION", False))
     default_plan: str = field(default_factory=lambda: os.getenv("DEFAULT_PLAN", "free"))
@@ -71,6 +93,8 @@ class Settings:
     # Accounts. AUTH_REQUIRED=false keeps single-user self-hosting login-free.
     auth_required: bool = field(default_factory=lambda: _bool("AUTH_REQUIRED", False))
     registration_open: bool = field(default_factory=lambda: _bool("REGISTRATION_OPEN", True))
+    # Sign-ups allowed per client IP per hour (0 = unlimited).
+    register_limit_per_hour: int = field(default_factory=lambda: int(os.getenv("REGISTER_LIMIT_PER_HOUR", "10")))
 
     # Ignition-risk model (train with: python -m firealerts.ml.train)
     model_path: str = field(default_factory=lambda: os.getenv("MODEL_PATH", "./data/ignition_model.joblib"))
@@ -98,9 +122,13 @@ class Settings:
     smtp_user: str = field(default_factory=lambda: os.getenv("SMTP_USER", ""))
     smtp_password: str = field(default_factory=lambda: os.getenv("SMTP_PASSWORD", ""))
     smtp_from: str = field(default_factory=lambda: os.getenv("SMTP_FROM", "alerts@firealerts.local"))
-    public_url: str = field(default_factory=lambda: os.getenv("PUBLIC_URL", "http://localhost:8000"))  # API base URL
+    public_url: str = field(default_factory=lambda: os.getenv("PUBLIC_URL") or _public_origin() or "http://localhost:8000")  # API base URL
 
     http_timeout: float = field(default_factory=lambda: float(os.getenv("HTTP_TIMEOUT", "60")))
+
+    @property
+    def production(self) -> bool:
+        return self.environment == "production"
 
     @property
     def bbox(self) -> tuple[float, float, float, float] | None:

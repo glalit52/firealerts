@@ -3,6 +3,7 @@
 **Satellite wildfire intelligence for forests and the people who protect them.** A full SaaS product: organisations sign up, add their forests, and get detection, predictive and pre-fire alerts. Alerts are backed by multi-satellite fire detection, terrain-aware spread forecasts, a fire-danger and ML ignition forecast, and Sentinel-2 vegetation and burn-severity analytics.
 
 ```
+Dockerfile  Single production image (frontend + API) for Railway and other container hosts
 frontend/   React + TypeScript web app (landing, sign-up, live map, forests, alerts, integrations, data, settings, admin)
 backend/    Python FastAPI API + background worker (ingestion, forecasting, alerting, Earth-observation analytics)
 docs/       Architecture, API guide, integrations, deployment, OpenAPI spec
@@ -29,7 +30,11 @@ DATA_MODE=demo uvicorn firealerts.main:app --reload --port 8000     # API + jobs
 cd ../frontend && npm install && npm run dev                          # http://localhost:5173
 ```
 
-**Production stack (PostgreSQL + API + worker + web):**
+**Railway (one service + Postgres, one URL):** see **[docs/RAILWAY.md](docs/RAILWAY.md)**. The root `Dockerfile`
+builds the React app into the API image. One container serves the app at `/` and the API at `/api` and runs the
+background jobs. `railway.json` configures the build, migrations and health check.
+
+**Production stack with Docker Compose (PostgreSQL + API + worker + web):**
 
 ```bash
 cp .env.example .env        # set SECRET_KEY, POSTGRES_PASSWORD, APP_URL, e-mail and data-source credentials
@@ -43,13 +48,15 @@ docker compose exec api python -m firealerts.cli create-user you@example.com --s
 - [Architecture](docs/ARCHITECTURE.md): components, data model, alert pipeline, security
 - [Integrations](docs/INTEGRATIONS.md): every connector and data source, and how to get credentials
 - [API guide](docs/API.md): authentication, examples, webhook signature verification, plus the [OpenAPI spec](docs/openapi.json)
-- [Deployment](docs/DEPLOYMENT.md): Docker Compose, configuration, production checklist
+- [Authentication](docs/AUTH.md): sign-up/sign-in flow, roles, protected routes, security properties
+- [Railway](docs/RAILWAY.md): step-by-step single-service deployment with Postgres
+- [Deployment](docs/DEPLOYMENT.md): single image, Docker Compose, configuration, production checklist
 - [Backend](backend/README.md) · [Frontend](frontend/README.md)
 
 ## Testing
 
-- `backend`: `pytest -q` runs 118 tests on SQLite, and the same suite runs against PostgreSQL in CI.
-- `frontend`: `npm test` runs 39 unit tests, and `npm run build` performs a strict type-check.
+- `backend`: `pytest -q` runs 127 tests on SQLite, and the same suite runs against PostgreSQL in CI.
+- `frontend`: `npm test` runs 47 unit tests, and `npm run build` performs a strict type-check.
 - An end-to-end Playwright pass (24 flows: sign-up, drawing and importing forests, asset analytics, map forecasts, integrations, alerts, data, settings, admin, invites, mobile) was run against the demo backend during development.
 
 Live-verified against real data: NOAA GOES, Sentinel-2 on AWS, ESA WorldCover and AWS Terrain Tiles. The other providers (FIRMS, Open-Meteo, NASA POWER, Earth Engine, Global Forest Watch, Planetary Computer, Overpass, Himawari, Meteosat) and the notification channels are implemented to their published APIs and tested with mocked responses; see [Integrations](docs/INTEGRATIONS.md#verification-status).

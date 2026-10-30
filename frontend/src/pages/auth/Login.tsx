@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { auth } from "../../api/endpoints";
 import { useAuth } from "../../auth/AuthContext";
 import { errorMessage } from "../../components/Toast";
@@ -8,7 +8,7 @@ import { Button, Input } from "../../components/ui";
 import { AuthLayout, safeNext } from "./AuthLayout";
 
 export default function Login() {
-  const { me, signIn, loading } = useAuth();
+  const { me, signIn } = useAuth();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const next = safeNext(params.get("next"));
@@ -16,8 +16,6 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  if (!loading && me?.authenticated) return <Navigate to={next} replace />;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();

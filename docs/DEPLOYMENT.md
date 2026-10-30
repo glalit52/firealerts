@@ -1,6 +1,23 @@
 # Deployment
 
-## Docker Compose (recommended)
+Two supported layouts:
+
+| | **Single image (Railway, recommended)** | Docker Compose |
+|---|---|---|
+| Build | root [`Dockerfile`](../Dockerfile): frontend built into the API image | `backend/Dockerfile` + `frontend/Dockerfile` (nginx) |
+| Services | one container (SPA + API + jobs) + PostgreSQL | `db`, `api`, `worker`, `web` |
+| URL | one origin: `/` app, `/api` API, `/docs` API docs | nginx on `:8080` proxying `/api` |
+| Guide | **[RAILWAY.md](RAILWAY.md)** | below |
+
+The single image runs on any container host (Railway, Render, Fly.io, ECS, Kubernetes...). It needs
+`DATABASE_URL` (PostgreSQL) and `SECRET_KEY`, and it listens on `$PORT` (default 8000):
+
+```bash
+docker build -t firealerts .
+docker run -p 8000:8000 -e DATABASE_URL=postgresql://user:pass@host/db -e SECRET_KEY=$(openssl rand -hex 32) firealerts
+```
+
+## Docker Compose
 
 ```bash
 cp .env.example .env
@@ -29,6 +46,8 @@ Serve `frontend/dist` with any static server and route `/api` to the API (see `f
 ## Production checklist
 
 - `SECRET_KEY` set and backed up: changing it makes stored connector secrets unreadable.
+- `ENVIRONMENT=production` (the default in the root image): the app refuses to start with the development
+  `SECRET_KEY` or a SQLite `DATABASE_URL`.
 - `AUTH_REQUIRED=true`, `APP_URL` set to the public HTTPS origin (used in e-mails, alert links and CORS).
 - E-mail transport configured (verification, password reset, invites, alerts, digests). Consider `REQUIRE_EMAIL_VERIFICATION=true`.
 - `FIRMS_MAP_KEY` and optionally `REGION_BBOX` to focus ingestion; JAXA/LSA SAF accounts for global geostationary coverage.

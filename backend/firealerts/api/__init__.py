@@ -6,16 +6,18 @@ import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse
 
 from .. import __version__, auth, worker
 from ..config import settings
 from ..db import SessionLocal, init_db
-from ..security import insecure_secret_key
+from ..security import check_production, insecure_secret_key
 from .routers import admin, alerts, assets, auth as auth_routes, billing, connectors, data, firedata, orgs, system
 
 log = logging.getLogger("firealerts")
@@ -36,6 +38,7 @@ TAGS = [
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    check_production()
     init_db()
     with SessionLocal() as s:
         auth.bootstrap(s)
@@ -62,11 +65,47 @@ def create_app() -> FastAPI:
     app.add_middleware(GZipMiddleware, minimum_size=2048)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.cors_origins,
+        allow_origins=sorted(set(settings.cors_origins) | {settings.app_url.rstrip("/")}),
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        if request.headers.get("x-forwarded-proto", request.url.scheme) == "https":
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        return response
+
     for r in (system, auth_routes, orgs, billing, assets, alerts, connectors, firedata, data, admin):
         app.include_router(r.router)
+    if settings.static_dir:
+        mount_frontend(app, Path(settings.static_dir))
     return app
+
+
+def mount_frontend(app: FastAPI, root: Path) -> None:
+    """Serve the built single-page app from the API process (one service on Railway).
+
+    Fingerprinted files under assets/ are cached for a year; any other path that is not a
+    file falls back to index.html so client-side routes (/app/alerts/3, /login...) work.
+    """
+    root = root.resolve()
+    index = root / "index.html"
+    if not index.is_file():
+        log.warning("STATIC_DIR=%s has no index.html; not serving the frontend", root)
+        return
+
+    @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    def spa(path: str):
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(404, "Not Found")
+        target = (root / path).resolve()
+        if path and target.is_file() and target.is_relative_to(root):
+            cache = "public, max-age=31536000, immutable" if path.startswith("assets/") else "public, max-age=3600"
+            return FileResponse(target, headers={"Cache-Control": cache})
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})

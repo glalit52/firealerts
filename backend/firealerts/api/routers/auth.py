@@ -26,11 +26,13 @@ _failures: dict[str, list[float]] = defaultdict(list)
 MAX_FAILURES, WINDOW_S = 5, 900
 
 
-def _throttle(key: str) -> None:
+def _throttle(key: str, limit: int = MAX_FAILURES, window: int = WINDOW_S) -> None:
     now = time.time()
-    _failures[key] = [t for t in _failures[key] if now - t < WINDOW_S]
-    if len(_failures[key]) >= MAX_FAILURES:
-        raise HTTPException(429, "too many attempts; try again in 15 minutes")
+    _failures[key] = [t for t in _failures[key] if now - t < window]
+    if not _failures[key]:
+        del _failures[key]
+    elif len(_failures[key]) >= limit:
+        raise HTTPException(429, f"too many attempts; try again in {window // 60} minutes")
 
 
 def _email(v: str) -> str:
@@ -133,6 +135,10 @@ def _accept_invite(session: Session, user: User, raw: str) -> Invite:
 async def register(body: RegisterIn, request: Request, session: Session = Depends(get_session)):
     if not settings.registration_open and not body.invite_token:
         raise HTTPException(403, "registration is by invitation only")
+    if settings.register_limit_per_hour > 0:
+        key = f"register|{request.client.host if request.client else ''}"
+        _throttle(key, settings.register_limit_per_hour, 3600)
+        _failures[key].append(time.time())
     if session.scalar(select(User).where(func.lower(User.email) == body.email)):
         raise HTTPException(409, "an account with this e-mail already exists")
     user = User(email=body.email, name=body.name.strip(), password_hash=hash_password(body.password), is_superuser=body.email in settings.superuser_emails)

@@ -44,6 +44,7 @@ export function AuthLayout({ title, lead, children, footer, docTitle }: { title:
 
 /** Only allow same-site relative redirect targets. */
 export function safeNext(next: string | null, fallback = "/app"): string {
-  if (!next || !next.startsWith("/") || next.startsWith("//")) return fallback;
+  // "//host" and "/\\host" are protocol-relative URLs to another site.
+  if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return fallback;
   return next;
 }
