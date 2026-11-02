@@ -6,11 +6,14 @@ import type { Status } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import {
   FlameLogo, IconBell, IconBuilding, IconChevronDown, IconDashboard, IconDatabase, IconKey, IconLogout, IconMap, IconMenu, IconPlug, IconPlus,
-  IconShield, IconSidebar, IconTree, IconUser, IconUsers, IconX, IconCheck,
+  IconShield, IconSidebar, IconTree, IconUser, IconUsers, IconX, IconCheck, IconSearch, IconHelp, IconVolume, IconVolumeX,
 } from "../../components/Icons";
 import { useToast } from "../../components/Toast";
 import { Badge, Button, Input, Modal, Spinner } from "../../components/ui";
 import { initials, timeAgo } from "../../lib/format";
+import { CommandPalette } from "../../components/CommandPalette";
+import { ShortcutsModal } from "../../components/ShortcutsModal";
+import { isSoundAlertEnabled, setSoundAlertEnabled, testAlertChime, playAlertChime } from "../../lib/audio";
 
 const NAV = [
   { to: "/app", label: "Overview", icon: IconDashboard, end: true },
@@ -272,18 +275,94 @@ export default function Shell() {
   const [collapsed, setCollapsed] = useCollapsedNav();
   const [openAlerts, setOpenAlerts] = useState<number | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(isSoundAlertEnabled);
+  const prevAlertsRef = useRef<number | null>(null);
   const loc = useLocation();
+  const navigate = useNavigate();
   const mainRef = useRef<HTMLElement>(null);
   const toast = useToast();
 
   useEffect(() => setNavOpen(false), [loc.pathname]);
+
+  // Global hotkeys (Cmd+K, ?, /, G+key navigation)
+  useEffect(() => {
+    let gPressed = false;
+    let gTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const handleKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      const isInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target as HTMLElement)?.isContentEditable;
+
+      // Cmd/Ctrl + K opens Command Palette everywhere
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+        return;
+      }
+
+      if (isInput) return;
+
+      // '?' opens shortcuts modal
+      if (e.key === "?" && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+        return;
+      }
+
+      // '/' opens command palette
+      if (e.key === "/" && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setCmdOpen(true);
+        return;
+      }
+
+      // Sequence: 'G' then key
+      if (e.key.toLowerCase() === "g" && !e.ctrlKey && !e.metaKey) {
+        gPressed = true;
+        if (gTimer) clearTimeout(gTimer);
+        gTimer = setTimeout(() => {
+          gPressed = false;
+        }, 1000);
+        return;
+      }
+
+      if (gPressed) {
+        gPressed = false;
+        if (gTimer) clearTimeout(gTimer);
+        const k = e.key.toLowerCase();
+        if (k === "o") { e.preventDefault(); navigate("/app"); }
+        else if (k === "m") { e.preventDefault(); navigate("/app/map"); }
+        else if (k === "a") { e.preventDefault(); navigate("/app/assets"); }
+        else if (k === "l") { e.preventDefault(); navigate("/app/alerts"); }
+        else if (k === "i") { e.preventDefault(); navigate("/app/integrations"); }
+        else if (k === "d") { e.preventDefault(); navigate("/app/data"); }
+        else if (k === "s") { e.preventDefault(); navigate("/app/settings/profile"); }
+      }
+    };
+
+    window.addEventListener("keydown", handleKey);
+    return () => {
+      window.removeEventListener("keydown", handleKey);
+      if (gTimer) clearTimeout(gTimer);
+    };
+  }, [navigate]);
 
   useEffect(() => {
     let alive = true;
     const load = () => {
       alertsApi
         .stats(30)
-        .then((s) => alive && setOpenAlerts(s.open))
+        .then((s) => {
+          if (alive) {
+            if (prevAlertsRef.current != null && s.open > prevAlertsRef.current) {
+              playAlertChime();
+            }
+            prevAlertsRef.current = s.open;
+            setOpenAlerts(s.open);
+          }
+        })
         .catch(() => undefined);
       system
         .status()
@@ -382,16 +461,51 @@ export default function Shell() {
             <IconMenu />
           </button>
           <OrgSwitcher />
+          <button
+            type="button"
+            className="topbar-search-btn"
+            onClick={() => setCmdOpen(true)}
+            title="Quick search & command palette (⌘K or /)"
+            aria-label="Quick search and commands"
+          >
+            <IconSearch size={14} />
+            <span>Search forests, alerts, actions...</span>
+            <span className="kbd-pill hide-sm">⌘K</span>
+          </button>
           <div className="grow" />
           {mode && (
             <Badge kind={mode === "live" ? "live" : "warn"} title={mode === "demo" ? "Synthetic demo fires (DATA_MODE=demo or feeds unreachable)" : "Live satellite feeds"} dot>
               {mode === "live" ? "LIVE" : mode.toUpperCase()}
             </Badge>
           )}
+          <button
+            type="button"
+            className={`topbar-btn ${soundEnabled ? "active" : ""}`}
+            onClick={() => {
+              const next = !soundEnabled;
+              setSoundAlertEnabled(next);
+              setSoundEnabled(next);
+              if (next) testAlertChime();
+              toast.show(next ? "Audible alert chime enabled" : "Audible alert chime muted", "info");
+            }}
+            title={soundEnabled ? "Audible alert chime active · Click to mute" : "Audible alert chime muted · Click to enable"}
+            aria-label="Toggle alert chime"
+          >
+            {soundEnabled ? <IconVolume size={18} /> : <IconVolumeX size={18} />}
+          </button>
           <Link to="/app/alerts?status=open" className="bell" aria-label={`Alerts${openAlerts ? `: ${openAlerts} open` : ""}`} title="Open alerts">
             <IconBell size={18} />
             {openAlerts ? <span className="bell-count">{openAlerts > 99 ? "99+" : openAlerts}</span> : null}
           </Link>
+          <button
+            type="button"
+            className="topbar-btn hide-sm"
+            onClick={() => setShortcutsOpen(true)}
+            title="Keyboard shortcuts guide (?)"
+            aria-label="Keyboard shortcuts"
+          >
+            <IconHelp size={18} />
+          </button>
           <UserMenu />
         </header>
         {sessionExpired && !me?.authenticated && (
@@ -415,6 +529,16 @@ export default function Shell() {
           </Suspense>
         </main>
       </div>
+      <CommandPalette
+        open={cmdOpen}
+        onClose={() => setCmdOpen(false)}
+        onOpenShortcuts={() => {
+          setCmdOpen(false);
+          setShortcutsOpen(true);
+        }}
+        onToggleSidebar={() => setCollapsed((v) => !v)}
+      />
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }

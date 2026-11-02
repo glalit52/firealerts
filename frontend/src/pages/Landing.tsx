@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { system } from "../api/endpoints";
 import type { PlanLimits } from "../api/types";
@@ -23,65 +22,36 @@ function limit(v: number | null, unit: string) {
 }
 
 function HeroVisual() {
-  // A stylised console preview: works offline (no tiles) and on any screen.
-  const fires = useMemo(
-    () => [
-      [118, 92, 7], [128, 98, 4], [112, 104, 5], [124, 110, 3], [300, 160, 6], [308, 152, 4], [296, 170, 3], [220, 230, 5], [228, 238, 3], [380, 80, 4], [70, 210, 3], [410, 220, 5], [402, 228, 3],
-    ],
-    [],
-  );
   return (
-    <div className="hero-visual" aria-hidden="true">
+    <div className="hero-visual">
       <div className="hv-bar">
         <span className="hv-dot" style={{ background: "#ff5f57" }} />
         <span className="hv-dot" style={{ background: "#febc2e" }} />
         <span className="hv-dot" style={{ background: "#28c840" }} />
         <span className="hv-url">app.firealerts · Live map</span>
+        <span className="hv-status-badge">
+          <span className="pulse-dot" style={{ width: 6, height: 6 }} />
+          LIVE 10-MIN SATELLITE SYNC
+        </span>
       </div>
-      <div className="hv-body">
-        <div className="hv-side">
-          {[95, 90, 86, 71].map((p, i) => (
-            <div key={p} className={`hv-inc ${i === 0 ? "sel" : ""}`}>
-              <span className="hv-prio" style={{ color: p >= 80 ? "#ff4d5e" : "#ff9a3c", background: p >= 80 ? "rgba(255,77,94,.15)" : "rgba(255,154,60,.15)" }}>{p}</span>
-              <span>
-                <span className="hv-line" style={{ width: 90 - i * 8 }} />
-                <span className="hv-line faint" style={{ width: 60 + i * 6 }} />
-              </span>
-            </div>
-          ))}
+      <div className="hv-image-wrapper">
+        <img
+          src="/live-map-hero.jpg"
+          alt="Firealerts Live Operations Map Console showing active wildfire hotspots, spread forecasts, and forest perimeters"
+          className="hv-hero-img"
+          width={1280}
+          height={720}
+          loading="eager"
+        />
+        <div className="hv-overlay-caption">
+          <span className="hv-badge-threat">
+            <span className="status-dot" style={{ background: "#ff4d5e" }} />
+            Threat ETA ~4.8 h · P90 Perimeter Active
+          </span>
+          <span className="hv-badge-asset">
+            Sierra Norte Forest · 4,120 ha
+          </span>
         </div>
-        <svg className="hv-map" viewBox="0 0 480 300" preserveAspectRatio="xMidYMid slice">
-          <defs>
-            <radialGradient id="hvglow">
-              <stop offset="0" stopColor="#ffb02b" stopOpacity="0.9" />
-              <stop offset="1" stopColor="#ff6a2b" stopOpacity="0" />
-            </radialGradient>
-            <pattern id="hvgrid" width="24" height="24" patternUnits="userSpaceOnUse">
-              <path d="M24 0H0V24" fill="none" stroke="rgba(255,255,255,.04)" />
-            </pattern>
-          </defs>
-          <rect width="480" height="300" fill="#0f131b" />
-          <rect width="480" height="300" fill="url(#hvgrid)" />
-          <path d="M-10 190 C 60 150, 120 210, 190 180 S 320 120, 490 150" fill="none" stroke="#1d2533" strokeWidth="18" />
-          <path d="M40 40 C 90 60, 150 30, 200 60 S 300 80, 330 40" fill="none" stroke="#18202c" strokeWidth="10" />
-          <polygon points="60,60 170,52 190,130 150,150 70,138" fill="rgba(90,169,255,.08)" stroke="#5aa9ff" strokeWidth="1.5" strokeDasharray="4 3" />
-          <text x="66" y="74" fill="#5aa9ff" fontSize="9" fontFamily="Inter, sans-serif">Sierra Norte forest · 4,120 ha</text>
-          {[["#6a0d47", 70], ["#a1124a", 54], ["#e0244a", 40], ["#ff6a2b", 28], ["#ffd166", 16]].map(([c, r], i) => (
-            <ellipse key={i} cx={306 + i * 2} cy={158 - i * 1.5} rx={Number(r) * 1.35} ry={Number(r) * 0.8} fill={i === 4 ? "rgba(255,209,102,.18)" : "none"} stroke={String(c)} strokeWidth={i === 0 ? 1.2 : 1.8} strokeDasharray={i === 0 ? "3 3" : undefined} transform={`rotate(-18 306 158)`} />
-          ))}
-          {fires.map(([x, y, r], i) => (
-            <g key={i}>
-              <circle cx={x} cy={y} r={Number(r) * 3} fill="url(#hvglow)" opacity="0.55" />
-              <circle cx={x} cy={y} r={Number(r) * 0.75} fill={i % 3 === 0 ? "#fff3b0" : i % 3 === 1 ? "#ffb02b" : "#ff6a2b"} stroke="rgba(0,0,0,.5)" strokeWidth="0.5" />
-            </g>
-          ))}
-          <g transform="translate(232 54)">
-            <rect width="150" height="44" rx="7" fill="rgba(18,21,28,.95)" stroke="#323949" />
-            <circle cx="14" cy="15" r="4" fill="#ff4d5e" />
-            <text x="24" y="18" fill="#e7e9ee" fontSize="9" fontWeight="600" fontFamily="Inter, sans-serif">Fire may reach forest in ~5 h</text>
-            <text x="12" y="34" fill="#8b93a7" fontSize="8" fontFamily="Inter, sans-serif">Threat · 6.8 km W · P90 ETA 3.2 h</text>
-          </g>
-        </svg>
       </div>
     </div>
   );
@@ -403,14 +373,88 @@ export default function Landing() {
       </section>
 
       <footer className="lp-foot">
-        <div className="lp-wrap row between wrap">
-          <span className="brand small">
-            <span className="logo">
-              <FlameLogo size={16} />
-            </span>
-            Firealerts {meta?.version && <span className="faint tiny">v{meta.version}</span>}
-          </span>
-          <span className="tiny muted">Forecasts are decision support, not operational fire-behaviour analyses. Data © NASA, NOAA, JAXA, EUMETSAT, ESA/Copernicus, OpenStreetMap.</span>
+        <div className="lp-wrap">
+          <div className="foot-main-grid">
+            <div className="foot-brand-col">
+              <span className="brand">
+                <span className="logo">
+                  <FlameLogo size={20} />
+                </span>
+                Firealerts {meta?.version && <span className="faint tiny">v{meta.version}</span>}
+              </span>
+              <p>
+                Satellite wildfire intelligence for forests and the teams who protect them. Multi-satellite detection, terrain-aware spread forecasts, Canadian FWI danger models, and emergency alert routing.
+              </p>
+              <div className="foot-status-capsule">
+                <span className="pulse-dot" />
+                <span>All satellite feeds operational (VIIRS · GOES · Himawari · Sentinel-2)</span>
+              </div>
+            </div>
+
+            <div className="foot-col">
+              <h4>Capabilities</h4>
+              <ul>
+                <li><Link to="/app/map">Live Wildfire Map</Link></li>
+                <li><a href="#features">Spread & Threat ETA</a></li>
+                <li><a href="#features">Canadian FWI Danger</a></li>
+                <li><a href="#features">Sentinel-2 Analytics</a></li>
+                <li><a href="#features">Ignition Forecasting</a></li>
+                <li><a href="#features">Burn Severity dNBR</a></li>
+              </ul>
+            </div>
+
+            <div className="foot-col">
+              <h4>Data Feeds</h4>
+              <ul>
+                <li><a href="#sources">NASA FIRMS (VIIRS 375m)</a></li>
+                <li><a href="#sources">NOAA GOES-East / West</a></li>
+                <li><a href="#sources">JAXA Himawari-9</a></li>
+                <li><a href="#sources">EUMETSAT Meteosat</a></li>
+                <li><a href="#sources">ESA WorldCover Fuels</a></li>
+                <li><a href="#sources">Copernicus Sentinel-2</a></li>
+              </ul>
+            </div>
+
+            <div className="foot-col">
+              <h4>Integrations</h4>
+              <ul>
+                <li><a href="#integrations">Slack Notifications</a></li>
+                <li><a href="#integrations">Microsoft Teams</a></li>
+                <li><a href="#integrations">PagerDuty Dispatch</a></li>
+                <li><a href="#integrations">Twilio SMS & WhatsApp</a></li>
+                <li><a href="#integrations">Discord Webhooks</a></li>
+                <li><a href="#integrations">Signed Webhooks</a></li>
+              </ul>
+            </div>
+
+            <div className="foot-col">
+              <h4>Platform</h4>
+              <ul>
+                <li><Link to="/login">Console Sign In</Link></li>
+                <li><Link to="/register">Create Free Account</Link></li>
+                <li><a href="#pricing">Plans & Pricing</a></li>
+                <li><a href="https://github.com/glalit52/firealerts" target="_blank" rel="noreferrer">OpenAPI & Docs</a></li>
+                <li><Link to="/app">Dashboard</Link></li>
+                <li><Link to="/app/data">Data Export</Link></li>
+              </ul>
+            </div>
+          </div>
+
+          <div className="foot-bottom">
+            <div className="foot-bottom-row">
+              <span>© {new Date().getFullYear()} Firealerts. All rights reserved.</span>
+              <div className="foot-legal-links">
+                <a href="#privacy">Privacy Policy</a>
+                <a href="#terms">Terms of Service</a>
+                <a href="#security">Security</a>
+                <a href="#contact">Emergency Contact</a>
+                <Link to="/login">Sign In</Link>
+              </div>
+            </div>
+            <div className="foot-disclaimer">
+              Forecasts are decision support, not operational fire-behaviour analyses. Satellite imagery and sensor data © NASA, NOAA, JAXA, EUMETSAT, ESA/Copernicus, OpenStreetMap contributors.
+            </div>
+          </div>
         </div>
       </footer>
     </div>

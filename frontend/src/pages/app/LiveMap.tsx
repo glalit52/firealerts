@@ -5,8 +5,9 @@ import { assets as assetsApi, fire, system } from "../../api/endpoints";
 import type { AssetListItem, DangerGrid, DangerPoint, DetectionCollection, IgnitionGrid, Incident, Status } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { DangerStrip } from "../../components/charts";
-import { IconCrosshair, IconRefresh, IconSearch } from "../../components/Icons";
+import { IconCrosshair, IconMaximize, IconMinimize, IconRefresh, IconSearch, IconTarget } from "../../components/Icons";
 import { useToast } from "../../components/Toast";
+import { toLonLat } from "ol/proj";
 import { Button, DangerPill, Input, Notice, Segmented, Spinner, Switch, Tabs, Tile } from "../../components/ui";
 import { AGE_COLORS, CONFIDENCE_LABELS, DANGER, PROB_BANDS, SENSOR_GROUPS, isGeoSource, prioColor, probColor } from "../../lib/constants";
 import { compass, fmtHa, fmtNum, humanize, timeAgo } from "../../lib/format";
@@ -72,12 +73,73 @@ export default function LiveMap() {
   const [gridVisible, setGridVisible] = useState(true);
   const [point, setPoint] = useState<{ lat: number; lon: number; data?: DangerPoint; error?: string } | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [coords, setCoords] = useState<{ lon: number; lat: number; zoom: number } | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const mapContainerRef = useRef<HTMLDivElement>(null);
   const tabRef = useRef(tab);
   tabRef.current = tab;
   const pickingRef = useRef(picking);
   pickingRef.current = picking;
   const incidentsRef = useRef(incidents);
   incidentsRef.current = incidents;
+
+  const toggleFullscreen = useCallback(() => {
+    const el = mapContainerRef.current;
+    if (!el) return;
+    if (!document.fullscreenElement) {
+      el.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => undefined);
+    } else {
+      document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => undefined);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+
+  // Hotkey 'F' toggles fullscreen
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key.toLowerCase() === "f" && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        toggleFullscreen();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [toggleFullscreen]);
+
+  // Track coordinates under mouse pointer
+  useEffect(() => {
+    if (!map) return;
+    const olMap = map.ol;
+    const onMove = (e: { coordinate?: number[] }) => {
+      const z = map.getZoom();
+      if (e.coordinate) {
+        const [lon, lat] = toLonLat(e.coordinate);
+        setCoords({ lon, lat, zoom: z });
+      }
+    };
+    olMap.on("pointermove", onMove as unknown as (e: unknown) => void);
+    return () => {
+      olMap.un("pointermove", onMove as unknown as (e: unknown) => void);
+    };
+  }, [map]);
+
+  const fitAssets = useCallback(() => {
+    if (!map || assets.length === 0) return;
+    const bboxes = assets.map((a) => a.bbox).filter(Boolean) as [number, number, number, number][];
+    if (bboxes.length === 0) return;
+    const w = Math.min(...bboxes.map((b) => b[0]));
+    const s = Math.min(...bboxes.map((b) => b[1]));
+    const e = Math.max(...bboxes.map((b) => b[2]));
+    const n = Math.max(...bboxes.map((b) => b[3]));
+    map.fitPoints([[w, s], [e, n]], { padding: 80, maxZoom: 12, duration: 800 });
+  }, [map, assets]);
 
   const sourceNames = useMemo(() => Object.keys(status?.by_source_24h ?? {}), [status]);
   const allGroups = groups.length === SENSOR_GROUPS.length;
@@ -488,7 +550,7 @@ export default function LiveMap() {
         </div>
       </aside>
 
-      <div className="livemap-map">
+      <div className="livemap-map" ref={mapContainerRef}>
         <MapView hash onReady={onReady} ariaLabel="Live fire map">
           <div className="map-toolbar">
             <div className="map-overlay">
@@ -512,8 +574,22 @@ export default function LiveMap() {
               ))}
             </div>
             <div className="map-overlay">
+              {assets.length > 0 && (
+                <Button size="sm" icon={<IconTarget />} onClick={fitAssets} title="Fit map to all monitored forests">
+                  Fit forests
+                </Button>
+              )}
               <Button size="sm" active={picking} icon={<IconCrosshair />} onClick={() => setPicking((v) => !v)} title="Click the map to simulate an ignition">
                 What-if ignition
+              </Button>
+              <Button
+                size="sm"
+                iconOnly
+                onClick={toggleFullscreen}
+                title={isFullscreen ? "Exit fullscreen (F)" : "Enter fullscreen map (F)"}
+                aria-label="Toggle fullscreen map"
+              >
+                {isFullscreen ? <IconMinimize /> : <IconMaximize />}
               </Button>
               {can("admin") && (
                 <Button size="sm" iconOnly loading={syncing} onClick={sync} title="Fetch new satellite data now" aria-label="Sync satellites now">
@@ -557,6 +633,18 @@ export default function LiveMap() {
               </span>
             )}
           </div>
+          {coords && (
+            <div className="map-coords-hud">
+              <span>
+                <b>{Math.abs(coords.lat).toFixed(4)}°</b> {coords.lat >= 0 ? "N" : "S"},{" "}
+                <b>{Math.abs(coords.lon).toFixed(4)}°</b> {coords.lon >= 0 ? "E" : "W"}
+              </span>
+              <span>
+                Zoom <b>{coords.zoom.toFixed(1)}</b>
+              </span>
+              <span className="tiny muted hide-sm">EPSG:4326</span>
+            </div>
+          )}
           {map && target && <ForecastDrawer key={target.kind === "incident" ? target.inc.id : `${target.lat},${target.lon}`} map={map} target={target} fuels={fuels} onClose={closeDrawer} />}
           {status && status.runs.length === 0 && (
             <div className="map-overlay" style={{ position: "absolute", top: 64, left: 12, padding: 12, maxWidth: 320, zIndex: 3 }}>

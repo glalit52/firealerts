@@ -4,11 +4,12 @@ import { alerts as alertsApi, assets as assetsApi, data as dataApi } from "../..
 import type { AlertQuery } from "../../api/endpoints";
 import type { Alert } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
-import { IconBell, IconDownload } from "../../components/Icons";
+import { IconBell, IconDownload, IconVolume } from "../../components/Icons";
 import { useToast } from "../../components/Toast";
 import { Badge, Button, Card, EmptyState, ErrorState, Loading, Pagination, Select, SeverityChip, Tabs } from "../../components/ui";
 import { fmtDateTime, fmtHours, fmtKm, fmtNum, humanize, timeAgo } from "../../lib/format";
 import { useAsync, useDocumentTitle } from "../../lib/useAsync";
+import { testAlertChime } from "../../lib/audio";
 
 const LIMIT = 25;
 
@@ -32,6 +33,8 @@ export default function Alerts() {
   const days = Number(params.get("days")) || 30;
   const offset = Number(params.get("offset")) || 0;
   const [busy, setBusy] = useState<number | null>(null);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [busyBulk, setBusyBulk] = useState(false);
 
   const q: AlertQuery = { status, type: type || undefined, severity: severity || undefined, asset_id: assetId, days, limit: LIMIT, offset };
   const list = useAsync(() => alertsApi.list(q), [status, type, severity, assetId, days, offset]);
@@ -49,6 +52,43 @@ export default function Alerts() {
     const sev = meta?.severities ?? ["info", "low", "moderate", "high", "critical"];
     return [{ value: "", label: "Any severity" }, ...sev.map((s, i) => ({ value: sev.slice(i).join(","), label: `${humanize(s)}${i < sev.length - 1 ? " +" : ""}` }))];
   }, [meta]);
+
+  const toggleSelect = (id: number) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (!list.data?.items) return;
+    if (selected.size === list.data.items.length) {
+      setSelected(new Set());
+    } else {
+      setSelected(new Set(list.data.items.map((x) => x.id)));
+    }
+  };
+
+  const bulkAct = async (action: "ack" | "resolve") => {
+    if (selected.size === 0) return;
+    setBusyBulk(true);
+    const count = selected.size;
+    try {
+      for (const id of selected) {
+        await alertsApi[action](id);
+      }
+      toast.success(`${count} alert${count === 1 ? "" : "s"} ${action === "ack" ? "acknowledged" : "resolved"}.`);
+      setSelected(new Set());
+      await Promise.all([list.reload(), stats.reload()]);
+      window.dispatchEvent(new Event("fa:alerts-changed"));
+    } catch (e) {
+      toast.error(e);
+    } finally {
+      setBusyBulk(false);
+    }
+  };
 
   const act = async (a: Alert, action: "ack" | "resolve" | "reopen") => {
     setBusy(a.id);
@@ -72,16 +112,24 @@ export default function Alerts() {
           <h1>Alerts</h1>
           <p>Fires detected in or near your assets, forecast threats with arrival times, and high fire-danger warnings.</p>
         </div>
-        <Button icon={<IconDownload />} onClick={() => dataApi.exportAlerts(Math.max(days, 90)).catch((e) => toast.error(e))}>
-          Export CSV
-        </Button>
+        <div className="row wrap">
+          <Button size="md" variant="ghost" icon={<IconVolume />} onClick={testAlertChime} title="Test audible alert chime">
+            Test chime
+          </Button>
+          <Button icon={<IconDownload />} onClick={() => dataApi.exportAlerts(Math.max(days, 90)).catch((e) => toast.error(e))}>
+            Export CSV
+          </Button>
+        </div>
       </div>
 
       <Card flush>
         <div style={{ padding: "0 12px" }}>
           <Tabs
             value={status ?? "active"}
-            onChange={(v) => setParam("status", v)}
+            onChange={(v) => {
+              setSelected(new Set());
+              setParam("status", v);
+            }}
             label="Status"
             tabs={[
               { id: "active", label: "Active", count: (bs.open ?? 0) + (bs.acknowledged ?? 0) },
@@ -122,8 +170,69 @@ export default function Alerts() {
             </Button>
           )}
           <div className="grow" />
-          {list.data && <span className="small muted">{fmtNum(list.data.total)} alerts</span>}
+          <div className="row wrap" style={{ gap: 6 }}>
+            <button
+              type="button"
+              className="chip-toggle"
+              aria-pressed={!severity && !type}
+              onClick={() => { setParam("severity", ""); setParam("type", ""); }}
+            >
+              All
+            </button>
+            <button
+              type="button"
+              className="chip-toggle"
+              aria-pressed={severity === "critical"}
+              onClick={() => setParam("severity", severity === "critical" ? "" : "critical")}
+            >
+              Critical
+            </button>
+            <button
+              type="button"
+              className="chip-toggle"
+              aria-pressed={type === "threat"}
+              onClick={() => setParam("type", type === "threat" ? "" : "threat")}
+            >
+              Threats
+            </button>
+            <button
+              type="button"
+              className="chip-toggle"
+              aria-pressed={type === "risk"}
+              onClick={() => setParam("type", type === "risk" ? "" : "risk")}
+            >
+              Risk
+            </button>
+          </div>
+          {list.data && <span className="small muted num">{fmtNum(list.data.total)} alerts</span>}
         </div>
+
+        {selected.size > 0 && (
+          <div className="alert-bulk-bar">
+            <span className="count">
+              {selected.size} alert{selected.size === 1 ? "" : "s"} selected
+            </span>
+            <div className="row wrap" style={{ gap: 8 }}>
+              <Button size="sm" variant="ghost" onClick={toggleSelectAll}>
+                {selected.size === list.data?.items.length ? "Deselect all" : "Select all"}
+              </Button>
+              {can("member") && (
+                <>
+                  <Button size="sm" loading={busyBulk} onClick={() => bulkAct("ack")}>
+                    Acknowledge selected
+                  </Button>
+                  <Button size="sm" variant="ghost" loading={busyBulk} onClick={() => bulkAct("resolve")}>
+                    Resolve selected
+                  </Button>
+                </>
+              )}
+              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+                Clear
+              </Button>
+            </div>
+          </div>
+        )}
+
         {list.error ? (
           <div className="card-body">
             <ErrorState error={list.error} onRetry={list.reload} />
@@ -138,10 +247,19 @@ export default function Alerts() {
           <>
             <div>
               {list.data.items.map((a) => (
-                <div key={a.id} className={`alert-row ${a.status === "resolved" ? "resolved" : ""}`}>
-                  <div>
-                    <SeverityChip severity={a.severity} />
-                    <div className="tiny muted mt-4">{humanize(a.type)}</div>
+                <div key={a.id} className={`alert-row ${a.status === "resolved" ? "resolved" : ""} ${selected.has(a.id) ? "selected" : ""}`}>
+                  <div className="row" style={{ gap: 10, alignItems: "flex-start" }}>
+                    <input
+                      type="checkbox"
+                      className="alert-checkbox"
+                      checked={selected.has(a.id)}
+                      onChange={() => toggleSelect(a.id)}
+                      aria-label={`Select alert ${a.title}`}
+                    />
+                    <div>
+                      <SeverityChip severity={a.severity} />
+                      <div className="tiny muted mt-4">{humanize(a.type)}</div>
+                    </div>
                   </div>
                   <Link to={`/app/alerts/${a.id}`} style={{ color: "var(--text)", minWidth: 0 }}>
                     <div className="title truncate">{a.title}</div>
