@@ -68,6 +68,11 @@ def test_serves_single_page_app(tmp_path, monkeypatch):
         assert home.status_code == 200 and "id=root" in home.text and home.headers["cache-control"] == "no-cache"
         deep = c.get("/app/alerts/3")
         assert deep.status_code == 200 and "id=root" in deep.text
+        assert "x-robots-tag" not in home.headers
+        assert deep.headers["x-robots-tag"] == "noindex"
+        assert c.head("/login").headers["x-robots-tag"] == "noindex"
+        assert c.get("/index.html").headers["x-robots-tag"] == "noindex"
+        assert "x-robots-tag" not in c.get("/favicon.svg").headers
         js = c.get("/assets/app-abc123.js")
         assert js.text == "console.log(1)" and "immutable" in js.headers["cache-control"]
         assert c.get("/favicon.svg").text == "<svg/>"

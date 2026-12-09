@@ -379,8 +379,9 @@ def report(asset_id: int, p: Principal = Depends(require("viewer")), session: Se
     veg = s["vegetation"]["latest"]
     ndvi_kpi = "–" if not veg else "{:.2f}".format(veg["ndvi"])
     ndvi_date = "" if not veg else " ({})".format(esc(veg["date"]))
-    doc = f"""<!doctype html><html><head><meta charset="utf-8"><title>{esc(a.name)} · Firealerts report</title>
-<style>@media print{{button{{display:none}}}}body{{font:14px/1.5 Inter,Arial,sans-serif;color:#1b1f27;max-width:860px;margin:32px auto;padding:0 16px}}h1{{margin:0}}table{{width:100%;border-collapse:collapse;margin:8px 0 20px}}td,th{{border-bottom:1px solid #ddd;padding:6px;text-align:left}}.muted{{color:#667}}.kpi{{display:inline-block;margin-right:28px}}.kpi b{{font-size:22px;display:block}}</style></head><body>
+    doc = f"""<!doctype html><html><head><meta charset="utf-8"><title>{esc(a.name)} · Firealerts by Sensegrass</title>
+<style>@media print{{button{{display:none}}}}body{{font:14px/1.5 Inter,Arial,sans-serif;color:#08284a;max-width:860px;margin:32px auto;padding:0 16px}}h1{{margin:0}}table{{width:100%;border-collapse:collapse;margin:8px 0 20px}}td,th{{border-bottom:1px solid #ddd;padding:6px;text-align:left}}.muted{{color:#47627a}}.report-brand{{color:#355672;font-weight:700;margin-bottom:12px}}.kpi{{display:inline-block;margin-right:28px}}.kpi b{{font-size:22px;display:block}}</style></head><body>
+<header class="report-brand">Firealerts by Sensegrass</header>
 <h1>{esc(a.name)}</h1><div class="muted">{esc(a.kind.replace('_', ' '))} · {a.area_ha:,.1f} ha · centroid {a.centroid_lat:.4f}, {a.centroid_lon:.4f} · generated {utcnow():%Y-%m-%d %H:%M} UTC</div>
 <h2>Situation</h2><div class="kpi"><b>{s['fires']['inside_24h']}</b>detections inside (24 h)</div><div class="kpi"><b>{s['fires']['buffer_24h']}</b>in {a.buffer_km:g} km buffer (24 h)</div><div class="kpi"><b>{s['fires']['within_25km_7d']}</b>within 25 km (7 d)</div><div class="kpi"><b>{ndvi_kpi}</b>latest NDVI{ndvi_date}</div>
 <h2>Fire danger</h2><table><tr><th>Date</th><th>FWI</th><th>Danger</th><th>Ignition probability</th></tr>{risk_rows or '<tr><td colspan=4 class=muted>Not computed yet</td></tr>'}</table>

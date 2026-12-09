@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { FlameLogo, IconCheck } from "../../components/Icons";
+import { IconCheck } from "../../components/Icons";
+import { ProductBrand } from "../../components/ProductBrand";
 import { useDocumentTitle } from "../../lib/useAsync";
 
 export function AuthLayout({ title, lead, children, footer, docTitle }: { title: ReactNode; lead?: ReactNode; children: ReactNode; footer?: ReactNode; docTitle: string }) {
@@ -10,10 +11,7 @@ export function AuthLayout({ title, lead, children, footer, docTitle }: { title:
       <aside className="auth-side">
         <div className="dot-grid" />
         <Link to="/" className="brand" style={{ position: "relative" }}>
-          <span className="logo">
-            <FlameLogo size={22} />
-          </span>
-          Firealerts
+          <ProductBrand />
         </Link>
         <div style={{ position: "relative" }}>
           <div className="quote">Know about a fire near your forest minutes after a satellite sees it — and where it will be in six hours.</div>
@@ -28,9 +26,8 @@ export function AuthLayout({ title, lead, children, footer, docTitle }: { title:
       </aside>
       <main className="auth-main">
         <div className="auth-card">
-          <Link to="/" className="brand show-sm" style={{ marginBottom: 28 }}>
-            <span className="logo"><FlameLogo size={22} /></span>
-            Firealerts
+          <Link to="/" className="brand auth-mobile-brand">
+            <ProductBrand />
           </Link>
           <h1>{title}</h1>
           {lead && <p className="lead">{lead}</p>}

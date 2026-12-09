@@ -23,11 +23,11 @@ def _html(title: str, body: str, action: tuple[str, str] | None = None) -> str:
     button = ""
     if action:
         label, url = action
-        button = f'<p style="margin:28px 0"><a href="{html.escape(url)}" style="background:#f2551b;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600">{html.escape(label)}</a></p>'
+        button = f'<p style="margin:28px 0"><a href="{html.escape(url)}" style="background:#08284a;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600">{html.escape(label)}</a></p>'
     paras = "".join(f"<p>{html.escape(p)}</p>" for p in body.split("\n\n"))
-    return f"""<div style="font-family:Inter,Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#1b1f27">
-<div style="font-size:20px;font-weight:700;margin:24px 0">🔥 Firealerts</div><h2 style="font-size:18px">{html.escape(title)}</h2>{paras}{button}
-<p style="color:#8b93a7;font-size:12px;margin-top:36px">You receive this because of your Firealerts account. Manage notifications in Settings → Integrations.</p></div>"""
+    return f"""<div style="font-family:Inter,Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#08284a">
+<div style="font-size:20px;font-weight:700;margin:24px 0">Firealerts by Sensegrass</div><h2 style="font-size:18px">{html.escape(title)}</h2>{paras}{button}
+<p style="color:#47627a;font-size:12px;margin-top:36px">You receive this because of your Firealerts account. Manage notifications in Settings → Integrations.</p></div>"""
 
 
 def _send_smtp(to: list[str], subject: str, text: str, html_body: str) -> None:

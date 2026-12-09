@@ -3,8 +3,9 @@ import { system } from "../api/endpoints";
 import type { PlanLimits } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import {
-  FlameLogo, IconArrowRight, IconBell, IconCheck, IconClock, IconLeaf, IconPlug, IconSatellite, IconShield, IconTarget, IconTrendingUp, IconWind,
+  IconArrowRight, IconBell, IconCheck, IconClock, IconLeaf, IconPlug, IconSatellite, IconShield, IconTarget, IconTrendingUp, IconWind,
 } from "../components/Icons";
+import { ProductBrand } from "../components/ProductBrand";
 import { useCheckout } from "../components/PlanLimitNotice";
 import { fmtCompact, fmtNum, timeAgo } from "../lib/format";
 import { useAsync, useDocumentTitle } from "../lib/useAsync";
@@ -28,16 +29,16 @@ function HeroVisual() {
         <span className="hv-dot" style={{ background: "#ff5f57" }} />
         <span className="hv-dot" style={{ background: "#febc2e" }} />
         <span className="hv-dot" style={{ background: "#28c840" }} />
-        <span className="hv-url">app.firealerts · Live map</span>
+        <span className="hv-url">Firealerts · Live map</span>
         <span className="hv-status-badge">
           <span className="pulse-dot" style={{ width: 6, height: 6 }} />
-          LIVE 10-MIN SATELLITE SYNC
+          ILLUSTRATIVE PREVIEW
         </span>
       </div>
       <div className="hv-image-wrapper">
         <img
           src="/live-map-hero.jpg"
-          alt="Firealerts Live Operations Map Console showing active wildfire hotspots, spread forecasts, and forest perimeters"
+          alt="Illustrative satellite view of a wildfire in forested terrain"
           className="hv-hero-img"
           width={1280}
           height={720}
@@ -102,12 +103,7 @@ export default function Landing() {
     <div className="landing">
       <header className="lp-nav">
         <div className="lp-wrap row between">
-          <Link to="/" className="brand">
-            <span className="logo">
-              <FlameLogo size={22} />
-            </span>
-            Firealerts
-          </Link>
+          <Link to="/" className="brand"><ProductBrand /></Link>
           <nav className="lp-links hide-sm" aria-label="Sections">
             <a href="#features">Product</a>
             <a href="#sources">Data</a>
@@ -376,12 +372,10 @@ export default function Landing() {
         <div className="lp-wrap">
           <div className="foot-main-grid">
             <div className="foot-brand-col">
-              <span className="brand">
-                <span className="logo">
-                  <FlameLogo size={20} />
-                </span>
-                Firealerts {meta?.version && <span className="faint tiny">v{meta.version}</span>}
-              </span>
+              <div className="row">
+                <Link to="/" className="brand"><ProductBrand /></Link>
+                {meta?.version && <span className="faint tiny">v{meta.version}</span>}
+              </div>
               <p>
                 Satellite wildfire intelligence for forests and the teams who protect them. Multi-satellite detection, terrain-aware spread forecasts, Canadian FWI danger models, and emergency alert routing.
               </p>
@@ -442,8 +436,9 @@ export default function Landing() {
 
           <div className="foot-bottom">
             <div className="foot-bottom-row">
-              <span>© {new Date().getFullYear()} Firealerts. All rights reserved.</span>
+              <span>© {new Date().getFullYear()} Sensegrass. All rights reserved.</span>
               <div className="foot-legal-links">
+                <a href="https://sensegrass.com/">Sensegrass</a>
                 <a href="#privacy">Privacy Policy</a>
                 <a href="#terms">Terms of Service</a>
                 <a href="#security">Security</a>

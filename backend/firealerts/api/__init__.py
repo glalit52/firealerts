@@ -106,8 +106,14 @@ def mount_frontend(app: FastAPI, root: Path) -> None:
         target = (root / path).resolve()
         if path and target.is_file() and target.is_relative_to(root):
             cache = "public, max-age=31536000, immutable" if path.startswith("assets/") else "public, max-age=3600"
-            return FileResponse(target, headers={"Cache-Control": cache})
+            headers = {"Cache-Control": cache}
+            if target == index:
+                headers = {"Cache-Control": "no-cache", "X-Robots-Tag": "noindex"}
+            return FileResponse(target, headers=headers)
         if path.startswith("assets/"):
             # A build file from an older deploy: a real 404 lets the open tab notice and reload.
             raise HTTPException(404, "Not Found")
-        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+        headers = {"Cache-Control": "no-cache"}
+        if path:
+            headers["X-Robots-Tag"] = "noindex"
+        return FileResponse(index, headers=headers)
