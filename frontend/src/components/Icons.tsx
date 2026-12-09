@@ -11,12 +11,6 @@ function Svg({ size = 16, children, ...rest }: P & { children: React.ReactNode }
   );
 }
 
-export const FlameLogo = ({ size = 22, ...p }: P) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" {...p}>
-    <path fill="currentColor" d="M12 2c1 3.5-1.6 5.3-1.6 8.2 0 1.4.9 2.5 2.1 2.5 1.6 0 2.3-1.5 2.1-3.4 2.3 1.8 3.9 4.4 3.9 7.2A6.5 6.5 0 0 1 12 23a6.5 6.5 0 0 1-6.5-6.5c0-4.6 3.6-6.9 4.6-10.2.4 1.2.3 2.6-.1 3.6C11.5 8.2 13 5.6 12 2z" />
-  </svg>
-);
-
 export const IconDashboard = (p: P) => <Svg {...p}><rect x="3" y="3" width="7" height="9" rx="1.5" /><rect x="14" y="3" width="7" height="5" rx="1.5" /><rect x="14" y="12" width="7" height="9" rx="1.5" /><rect x="3" y="16" width="7" height="5" rx="1.5" /></Svg>;
 export const IconMap = (p: P) => <Svg {...p}><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z" /><path d="M9 4v14M15 6v14" /></Svg>;
 export const IconTree = (p: P) => <Svg {...p}><path d="M12 2 6 10h3l-4 6h14l-4-6h3z" /><path d="M12 16v6" /></Svg>;

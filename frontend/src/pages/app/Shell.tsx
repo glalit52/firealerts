@@ -5,9 +5,10 @@ import { auth as authApi, alerts as alertsApi, orgs, system } from "../../api/en
 import type { Status } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import {
-  FlameLogo, IconBell, IconBuilding, IconChevronDown, IconDashboard, IconDatabase, IconKey, IconLogout, IconMap, IconMenu, IconPlug, IconPlus,
+  IconBell, IconBuilding, IconChevronDown, IconDashboard, IconDatabase, IconKey, IconLogout, IconMap, IconMenu, IconPlug, IconPlus,
   IconShield, IconSidebar, IconTree, IconUser, IconUsers, IconX, IconCheck, IconSearch, IconHelp, IconVolume, IconVolumeX,
 } from "../../components/Icons";
+import { ProductBrand } from "../../components/ProductBrand";
 import { useToast } from "../../components/Toast";
 import { Badge, Button, Input, Modal, Spinner } from "../../components/ui";
 import { initials, timeAgo } from "../../lib/format";
@@ -395,10 +396,7 @@ export default function Shell() {
       <aside className="sidebar" aria-label="Main navigation">
         <div className="sidebar-brand">
           <Link to="/app" className="brand">
-            <span className="logo">
-              <FlameLogo size={20} />
-            </span>
-            <span className="nav-label">Firealerts</span>
+            <ProductBrand />
           </Link>
           <button className="close-btn show-sm" onClick={() => setNavOpen(false)} aria-label="Close navigation">
             <IconX />

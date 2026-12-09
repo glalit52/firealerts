@@ -61,6 +61,6 @@ export function useBusy() {
 
 export function useDocumentTitle(title: string) {
   useEffect(() => {
-    document.title = title ? `${title} · Firealerts` : "Firealerts — Satellite wildfire intelligence";
+    document.title = title ? `${title} · Firealerts by Sensegrass` : "Firealerts by Sensegrass | Satellite Wildfire Monitoring";
   }, [title]);
 }

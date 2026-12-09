@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://fire-sense-production.up.railway.app/sitemap.xml
